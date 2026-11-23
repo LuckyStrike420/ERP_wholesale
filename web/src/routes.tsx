@@ -34,6 +34,7 @@ import { TaskForm, Tasks } from "@/modules/tasks/Tasks";
 import { DocSlotForm, DocSlots } from "@/modules/admin/DocSlots";
 import { PurchaseOrderReceive } from "@/modules/purchasing/POLines";
 import { AssembleForm, Assemblies } from "@/modules/stock/Assembly";
+import { CommissionAgreementForm, Commissions } from "@/modules/sales/Commissions";
 
 export interface Route { path: string; section: string; page: ComponentType }
 const r = (path: string, section: string, page: ComponentType): Route => ({ path, section, page });
@@ -64,6 +65,7 @@ export const ROUTES: Route[] = [
   r("/suppliers/:slug", "suppliers", SupplierDetail), r("/suppliers/:slug/edit", "suppliers", SupplierForm),
   r("/suppliers/:slug/contacts/new", "suppliers", SupplierContactForm), r("/suppliers/:slug/contacts/:id", "suppliers", SupplierContactForm),
   r("/products", "products", Products), r("/products/new", "products", ProductForm), r("/products/:slug", "products", ProductForm),
+  r("/commissions", "commissions", Commissions), r("/commissions/new", "commissions", CommissionAgreementForm), r("/commissions/:id", "commissions", CommissionAgreementForm),
   r("/prices", "prices", Prices), r("/prices/new", "prices", PriceForm), r("/prices/:id", "prices", PriceForm),
   r("/shipping", "shipping", Shipping), r("/shipping/new", "shipping", ShipmentForm), r("/shipping/:ref/edit", "shipping", ShipmentForm),
   r("/stock", "stock", Stock), r("/stock/batches/new", "stock", BatchForm), r("/stock/batches/:batch", "stock", BatchDetail), r("/stock/batches/:batch/edit", "stock", BatchForm),

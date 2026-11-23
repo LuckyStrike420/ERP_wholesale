@@ -55,13 +55,15 @@ export function OrderCosts({ o, lines, shipment }: { o: any; lines: any[]; shipm
   const direct = useRows("landed_costs", { eq: { sales_order_id: o.id } }).rows;
   const alloc = useRows("v_landed_cost_allocation", { eq: { sales_order_id: o.id } }).rows;
   const shipCosts = useRows(shipment ? "landed_costs" : null, { eq: { shipment_id: shipment?.id } }).rows;
+  const comm = useRows("v_order_commissions", { eq: { sales_order_id: o.id } }).rows;
   if (!can("see_costs")) return null;
   const cur = o.currency;
   const landed = lines.reduce((a, l) => a + Number(l.landed_costs ?? 0), 0);
   const manual = lines.reduce((a, l) => a + Number(l.extra_costs ?? 0) - Number(l.landed_costs ?? 0), 0);
   const sum = (ids: string[]) => alloc.filter(a => ids.includes(a.cost_id)).reduce((s, a) => s + Number(a.amount ?? 0), 0);
   const fromShipment = sum(shipCosts.map(c => c.id)); const fromOrder = sum(direct.map(c => c.id));
-  const fromBatch = landed - fromShipment - fromOrder;
+  const commission = comm.reduce((a, c) => a + Number(c.amount ?? 0), 0);
+  const fromBatch = landed - fromShipment - fromOrder - commission;
   const row = (label: ReactNode, v: number, hint?: string) => <div className="flex items-baseline justify-between gap-3 py-1 text-sm">
     <span className="text-gray-600">{label}{hint && <span className="text-xs text-gray-400"> · {hint}</span>}</span><span className="tabular-nums text-gray-900">{money(v, cur)}</span></div>;
   return <Section title="Extra costs" sub="Freight, duties, forwarder and other costs on this order, its share of the shipment's costs, and landed costs of stock it is sold from. They count in the margin."
@@ -75,6 +77,8 @@ export function OrderCosts({ o, lines, shipment }: { o: any; lines: any[]; shipm
       {row(shipment ? <>Share of the shipment <Link to={`${shipmentPath(shipment, "/edit")}?back=${encodeURIComponent(base)}`} className="text-indigo-600 hover:underline">{shipment.container_number || "costs"}</Link></> : "Share of a shipment", fromShipment,
         shipCosts.length ? `${shipCosts.length} cost(s) on the shipment` : shipment ? "none yet" : "not on a shipment")}
       {Math.abs(fromBatch) > 0.004 && row("Landed costs of stock (per piece)", fromBatch)}
+      {comm.map(c => <div key={c.agent_id}>{row(<>Commission <Link to="/commissions" className="text-indigo-600 hover:underline">{c.agent_name}</Link></>, Number(c.amount),
+        `${Number(c.pct) * 100 % 1 ? (Number(c.pct) * 100).toFixed(1) : Number(c.pct) * 100}% of the order value${Number(c.open) <= 0.004 ? " · paid" : c.to_pay ? " · to pay" : ""}`)}</div>)}
       {Math.abs(manual) > 0.004 && row("Older cost lines", manual)}
       <div className="mt-1 flex justify-between border-t border-gray-100 pt-2 text-sm font-semibold"><span>Total extra costs</span><span className="tabular-nums">{money(landed + manual, cur)}</span></div>
       {lines.some(l => l.landed_fx_missing) && <p className="mt-2 text-xs text-amber-700">An exchange rate is missing for a cost in another currency; it counts as 0 until the rate is there.</p>}

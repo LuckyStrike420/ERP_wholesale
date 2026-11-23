@@ -1,6 +1,6 @@
 import { useCan } from "@/app/permissions";
 import { useEffect, useState } from "react";
-import { AlertTriangle, BarChart3, Boxes, CheckSquare, ClipboardList, Factory, LayoutDashboard, LogOut, Menu, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Tags, Users, X, ShieldCheck } from "lucide-react";
+import { AlertTriangle, BarChart3, Boxes, CheckSquare, ClipboardList, Factory, LayoutDashboard, LogOut, Menu, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Tags, Users, X, ShieldCheck, HandCoins } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import { ErrorDialog } from "@/app/notify";
 
 const NAV: { group: string; items: { to: string; section: string; label: string; icon: any }[] }[] = [
   { group: "", items: [{ to: "/", section: "dashboard", label: "Overview", icon: LayoutDashboard }, { to: "/payments", section: "payments", label: "Payments", icon: Receipt }, { to: "/tasks", section: "tasks", label: "Tasks", icon: CheckSquare }, { to: "/approvals", section: "approvals", label: "Approvals", icon: ShieldCheck }] },
-  { group: "Sales", items: [{ to: "/orders", section: "orders", label: "Orders", icon: ShoppingCart }, { to: "/customers", section: "customers", label: "Customers", icon: Users }, { to: "/prices", section: "prices", label: "Price agreements", icon: Tags }] },
+  { group: "Sales", items: [{ to: "/orders", section: "orders", label: "Orders", icon: ShoppingCart }, { to: "/customers", section: "customers", label: "Customers", icon: Users }, { to: "/prices", section: "prices", label: "Price agreements", icon: Tags }, { to: "/commissions", section: "commissions", label: "Commissions", icon: HandCoins }] },
   { group: "Purchasing", items: [{ to: "/purchasing", section: "purchasing", label: "Purchase orders", icon: ClipboardList }, { to: "/suppliers", section: "suppliers", label: "Suppliers", icon: Factory }] },
   { group: "Logistics", items: [{ to: "/shipping", section: "shipping", label: "Shipping", icon: Ship }, { to: "/stock", section: "stock", label: "NL stock", icon: Boxes }, { to: "/products", section: "products", label: "Products", icon: Package }] },
   { group: "Insight", items: [{ to: "/reports", section: "reports", label: "Reports", icon: BarChart3 }, { to: "/admin", section: "admin", label: "Admin", icon: Settings }] },
@@ -49,7 +49,7 @@ function Shell({ db, session, onSignOut }: { db: DataClient; session: Session; o
     {NAV.map(g => (
       <div key={g.group} className="mb-5">
         {g.group && <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">{g.group}</div>}
-        {g.items.filter(i => costs || !["purchasing", "reports"].includes(i.section)).map(i => { const on = hit?.route.section === i.section;
+        {g.items.filter(i => costs || !["purchasing", "reports", "commissions"].includes(i.section)).map(i => { const on = hit?.route.section === i.section;
           return <Link key={i.to} to={i.to} aria-current={on ? "page" : undefined}
             className={cn("flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors", on ? "bg-gray-100 font-medium text-gray-900" : "text-gray-600 hover:bg-gray-50 hover:text-gray-900")}>
             <i.icon className={cn("h-4 w-4 shrink-0", on ? "text-indigo-600" : "text-gray-400")} /><span className="flex-1">{i.label}</span>
