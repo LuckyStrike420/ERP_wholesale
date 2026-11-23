@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useApp, useRows } from "@/app/store";
 import { Link } from "@/app/router";
 import { customerPath, orderPath } from "@/app/paths";
-import { money, STATUS_LABEL, STATUS_ORDER } from "@/app/format";
+import { money, STATUS_LABEL, STATUS_ORDER, termWhen } from "@/app/format";
 import { cn } from "@/lib/utils";
 
 type Need = { label: string; ok: boolean; to?: string; action?: string };
@@ -16,6 +16,9 @@ type Need = { label: string; ok: boolean; to?: string; action?: string };
 export function OrderPath({ o, lines, shipment, customer }: { o: any; lines: any[]; shipment: any; customer: any }) {
   const { db, run } = useApp();
   const docs = useRows("generated_documents", { eq: { sales_order_id: o.id } }).rows;
+  // a payment counted from invoice, delivery, ETD or ETA is credit: there is no deposit to wait for
+  const term = useRows("payment_terms").rows.find(t => t.id === o.payment_term_id);
+  const credit = !!term && !["order_date", "pi_date", "po_date"].includes(term.deposit_anchor ?? "order_date");
   if (o.status === "cancelled") return <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-5 py-3 text-sm text-rose-800">This order is cancelled.</div>;
   const steps = STATUS_ORDER.filter(s => s !== "draft" || o.status === "draft");
   const at = steps.indexOf(o.status);
@@ -32,7 +35,7 @@ export function OrderPath({ o, lines, shipment, customer }: { o: any; lines: any
       { label: "Customer address for the PI", ok: !!customer?.address, to: customer ? customerPath(customer, "/edit") : undefined, action: "Add" },
     ],
     po_received: [{ label: "Customer PO number", ok: !!o.customer_po, to: `${base}/edit`, action: "Add" }],
-    deposit_received: [{ label: Number(o.deposit_due) > 0 ? `Deposit received (${money(o.deposit_outstanding, cur)} still open)` : "No deposit asked", ok: Number(o.deposit_outstanding) <= tol, to: `${base}/payment`, action: "Register payment" }],
+    deposit_received: credit ? [{ label: `No deposit up front: paid ${termWhen(term.deposit_anchor, term.deposit_days)}`, ok: true }] : [{ label: Number(o.deposit_due) > 0 ? `Deposit received (${money(o.deposit_outstanding, cur)} still open)` : "No deposit asked", ok: Number(o.deposit_outstanding) <= tol, to: `${base}/payment`, action: "Register payment" }],
     in_production: [{ label: withoutPo ? `Purchase order to the supplier (${withoutPo} line${withoutPo === 1 ? "" : "s"} without PO)` : "Purchase order to the supplier", ok: withoutPo === 0, to: `${base}/purchase-order`, action: "Create PO" }],
     ready_to_ship: [
       { label: "Shipment planned", ok: !!shipment, to: "/shipping/new", action: "Plan" },

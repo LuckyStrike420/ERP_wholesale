@@ -50,7 +50,7 @@ function OrderEditForm({ o, customers, db }: { o: any; customers: any[]; db: any
       { name: "payment_term_id", label: "Payment term", type: "select", section: "Payment terms",
         options: terms.rows.filter(t => t.active || t.id === raw.payment_term_id).map(t => ({ value: t.id, label: `${t.name} (${termText(t)})` })),
         hint: "Another term also changes the deposit %, and a deposit already fixed on the PI is recalculated." },
-      { name: "deposit_pct", label: "Deposit % (exception)", type: "percent", span: 1, section: "Payment terms", hint: "Leave as it is to follow the term" },
+      { name: "deposit_pct", label: "Deposit % (exception)", type: "percent", span: 1, section: "Payment terms", hint: "Leave as it is (or empty) to follow the term" },
       { name: "deposit_due_date", label: "Deposit due date", type: "date", span: 1, section: "Payment terms", hint: "Empty = from the payment term" },
       { name: "balance_due_date", label: "Balance due date", type: "date", span: 1, section: "Payment terms", hint: "Empty = from the payment term" },
       { name: "vat_applies", label: "Charge Dutch VAT on this order", type: "checkbox", section: "VAT", hint: "Set automatically for EXW with a customer in the Netherlands. The rate (21% or 9%) comes from each product." }] as Field[]),

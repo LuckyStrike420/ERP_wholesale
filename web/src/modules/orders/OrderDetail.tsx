@@ -73,8 +73,8 @@ export default function OrderDetail() {
       { id: "schedule", title: "Payment schedule", size: "half", node: <Section title="Payment schedule" sub={term ? term.name : "No payment term on this order"}
         action={!locked && <Link to={`${base}/edit`} className="text-xs font-medium text-indigo-600 hover:underline">Change term or dates</Link>}>
         <KV items={[
-          [`Deposit ${pct(o.deposit_pct, 0)}`, <>{money(o.deposit_due, cur)} {Number(o.deposit_due) > 0 && (Number(o.deposit_outstanding) <= 0.01 ? <Pill tone="green">received</Pill> : <Pill tone="amber">{money(o.deposit_outstanding, cur)} open</Pill>)}</>],
-          ...(Number(o.deposit_due) > 0 ? [["Deposit due", dueText(o.deposit_due_date, o.deposit_due_date_set, term?.deposit_anchor, term?.deposit_days)] as [any, any]] : []),
+          [Number(o.deposit_pct) >= 1 ? "Payment" : `Deposit ${pct(o.deposit_pct, 0)}`, <>{money(o.deposit_due, cur)} {Number(o.deposit_due) > 0 && (Number(o.deposit_outstanding) <= 0.01 ? <Pill tone="green">received</Pill> : <Pill tone="amber">{money(o.deposit_outstanding, cur)} open</Pill>)}</>],
+          ...(Number(o.deposit_due) > 0 ? [[Number(o.deposit_pct) >= 1 ? "Payment due" : "Deposit due", dueText(o.deposit_due_date, o.deposit_due_date_set, term?.deposit_anchor, term?.deposit_days)] as [any, any]] : []),
           ...(Number(o.deposit_pct) < 1 ? [["Balance", money(o.balance_due, cur)] as [any, any],
             ["Balance due", term || o.balance_due_date ? dueText(o.balance_due_date, o.balance_due_date_set, term?.balance_anchor, term?.balance_days)
               : o.order_type === "FOB" ? <span className="text-gray-400">10 days before ETA (ETA unknown)</span> : <span className="text-gray-400">not set</span>] as [any, any]] : []),

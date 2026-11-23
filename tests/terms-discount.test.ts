@@ -40,3 +40,22 @@ test('discount: a late payment cannot book it', async () => {
   assert.equal((await one<any>(db, `select discount_to_book from v_orders where id = $1`, [o])).discount_to_book, false);
   await assert.rejects(db.query(`select book_early_discount($1)`, [o]), /no early payment discount/);
 });
+
+test('payment after invoice is not a missing deposit; an emptied deposit % follows the term again', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  const term = (await one<any>(db, `insert into payment_terms (name, deposit_pct, deposit_anchor, deposit_days, discount_pct, discount_days) values ('net 30 invoice', 1, 'invoice_date', 30, 0.03, 14) returning id`)).id;
+  const o = await mkOrder(db, { pi: 'K3', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 100, price: 10 }] });
+  await db.query(`update sales_orders set payment_term_id = $2 where id = $1`, [o, term]);
+  await db.query(`update sales_orders set status = 'delivered' where id = $1`, [o]);
+  assert.equal((await all<any>(db, `select 1 from v_attention where code = 'deposit_missing' and entity_id = $1`, [o])).length, 0);
+  // a term paid up front still warns
+  const pre = (await one<any>(db, `insert into payment_terms (name, deposit_pct, deposit_anchor, deposit_days) values ('100% up front', 1, 'order_date', 7) returning id`)).id;
+  await db.query(`update sales_orders set payment_term_id = $2 where id = $1`, [o, pre]);
+  assert.equal((await all<any>(db, `select 1 from v_attention where code = 'deposit_missing' and entity_id = $1`, [o])).length, 1);
+  // emptying the deposit % brings back the term's 100%
+  await db.query(`update sales_orders set deposit_pct = 0.3 where id = $1`, [o]);
+  const before = await one<any>(db, `select deposit_amount from sales_orders where id = $1`, [o]);
+  await db.query(`update sales_orders set deposit_pct = null where id = $1`, [o]);
+  const after = await one<any>(db, `select deposit_pct, deposit_amount from sales_orders where id = $1`, [o]);
+  assert.equal(Number(after.deposit_pct), 1); assert.notEqual(Number(after.deposit_amount), Number(before.deposit_amount));
+});

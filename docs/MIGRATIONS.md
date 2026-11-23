@@ -42,6 +42,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0036_document_slots.sql` | `0036_document_slots` | ja (19 nov 2026) |
 | `0037_own_stock_assembly.sql` | `0037_own_stock_assembly` + `0037_own_stock_attention` (in twee delen toegepast) | ja (20 nov 2026) |
 | `0038_terms_delivery_discount.sql` | `0038_terms_delivery_discount` + `0038_terms_discount_attention` (in twee delen toegepast) | ja (20 nov 2026) |
+| `0039_deposit_prepayment.sql` | `0039_deposit_prepayment_trigger` + `0039_deposit_prepayment_attention` (in twee delen toegepast) | ja (23 nov 2026) |
 
 ## Regels
 
