@@ -22,9 +22,9 @@ test('document slots: per terms, needed from a status, filled by an upload on or
   // a packing list made in the app
   await db.query(`insert into generated_documents (sales_order_id, doc_type, doc_number, header, lines) values ($1, 'packing_list', 'PL-D1', '{}', '[]')`, [fob]);
   // waive the signed PI
-  await db.query(`insert into order_doc_waivers (sales_order_id, slot, reason) values ($1, 'pi_signed', 'Customer confirmed by email')`, [fob]);
+  await db.query(`insert into order_doc_waivers (sales_order_id, slot, reason) values ($1, 'telex_bl', 'Not needed')`, [fob]);
   x = await slots(db, fob);
-  assert.deepEqual([x.customer_po.state, x.bl.state, x.packing_list.state, x.pi_signed.state], ['present', 'present', 'present', 'waived']);
+  assert.deepEqual([x.customer_po.state, x.bl.state, x.packing_list.state, x.our_pi.state], ['present', 'present', 'present', 'present']);
   assert.equal((await all<any>(db, `select 1 from v_attention where code = 'document_missing' and entity_id = $1`, [fob])).length, 0);
 
   // DDP: CMR, POL and transport invoice, no BL
@@ -38,4 +38,21 @@ test('document slots: per terms, needed from a status, filled by an upload on or
   assert.equal((await one<any>(db, `select requirement_met($1, 'doc:cmr') ok`, [ddp])).ok, false);
   assert.equal((await one<any>(db, `select requirement_met($1, 'doc:bl') ok`, [ddp])).ok, true, 'a slot that is not for these terms is met');
   await db.query(`insert into validation_rules (name, status, requirement) values ('CMR before delivered', 'delivered', 'doc:cmr')`);
+});
+
+test('slot sets: EXW with a PO, EXW from own stock, FOB with artwork', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  const codes = async (o: string) => (await all<any>(db, `select code from v_order_doc_slots where sales_order_id = $1 order by sort, code`, [o])).map(r => r.code);
+  const own = await mkOrder(db, { pi: 'E1', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'commercial_invoice', 'payment_proof', 'packing_list', 'cmr', 'pol', 'other']);
+  const sup = (await one<any>(db, `select id from suppliers limit 1`)).id;
+  const po = (await one<any>(db, `insert into purchase_orders (po_number, supplier_id, order_type, currency, po_date) values ('P9', $1, 'EXW', 'EUR', current_date) returning id`, [sup])).id;
+  await db.query(`update sales_order_lines set purchase_order_id = $2 where sales_order_id = $1`, [own, po]);
+  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'our_po', 'supplier_pi', 'commercial_invoice', 'supplier_ci', 'payment_proof', 'our_payment_proof', 'packing_list', 'cmr', 'pol', 'other']);
+  const x = Object.fromEntries((await all<any>(db, `select code, state, category from v_order_doc_slots where sales_order_id = $1`, [own])).map(r => [r.code, r]));
+  assert.equal(x.our_pi.state, 'present'); assert.equal(x.our_po.state, 'present'); assert.equal(x.cmr.category, 'logistics');
+  const fob = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  const f = await codes(fob);
+  assert.ok(f.includes('our_po') && f.includes('supplier_pi') && f.includes('telex_bl') && f.includes('customer_deposit_payment') && f.includes('art_master_carton') && !f.includes('cmr'));
+  assert.equal(f.filter(c => c.startsWith('art_')).length, 10);
 });

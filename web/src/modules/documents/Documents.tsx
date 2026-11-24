@@ -2,14 +2,15 @@
  * Documents on a record (order, PO, shipment, customer, supplier). Files go to the private "documents" bucket; the attachments
  * table keeps what, where and which slot ("hokje") it fills. Links to a file are valid for 5 minutes.
  * - DocumentsSection: a plain list with a type to choose (POs, shipments, customers, suppliers)
- * - OrderDocSlots: the order's slots: one box per document the order needs, present / missing / not needed
+ * - OrderDocSlots: the order's slots: one box per document the order needs, present / missing / not needed,
+ *   switched between Financial / Logistics / Artwork / Other (the slot's category)
  */
 import { useRef, useState, type ReactNode } from "react";
 import { Check, Download, FileText, Trash2, Undo2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { errorText, useApp, useRows } from "@/app/store";
 import { Link } from "@/app/router";
-import { orderPath } from "@/app/paths";
+import { orderPath, poPath } from "@/app/paths";
 import { ConfirmDialog, Pill, Section, selectClass } from "@/app/ui";
 import { date, fileSize, STATUS_LABEL } from "@/app/format";
 import { toast } from "@/app/notify";
@@ -112,6 +113,8 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
   const poIds = [...new Set(lines.map(l => l.purchase_order_id).filter(Boolean))] as string[];
   const onPos = useRows(poIds.length ? "attachments" : null, { eq: { entity_table: "purchase_orders" } }).rows.filter(a => poIds.includes(a.entity_id));
   const made = useRows("generated_documents", { eq: { sales_order_id: o.id }, order: [["created_at", "desc"]] }).rows;
+  const pos = useRows(poIds.length ? "purchase_orders" : null).rows.filter(p => poIds.includes(p.id));
+  const [cat, setCat] = useState<string | null>(null);
   const profiles = useRows("profiles").rows; const who = (u: string) => profiles.find(p => p.user_id === u)?.full_name;
   const { upload, open, busy } = useFiles();
   const [remove, setRemove] = useState<any>(null); const [waive, setWaive] = useState<{ code: string; reason: string } | null>(null);
@@ -126,6 +129,8 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
   const card = (s: any): ReactNode => {
     const files = all.filter(a => a.slot === s.code);
     const appDocs: { label: string; to: string }[] = s.made_in_app === "invoice" ? (o.invoice_number ? [{ label: `Invoice ${o.invoice_number}`, to: `${base}/commercial-invoice` }] : [])
+      : s.made_in_app === "pi" ? (s.state === "present" || files.length ? [{ label: `PI ${o.pi_number} (made in the app)`, to: `${base}/pi` }] : [])
+      : s.made_in_app === "purchase_order" ? pos.map(p => ({ label: `PO ${p.po_number} (made in the app)`, to: poPath(p, "/pdf") }))
       : s.made_in_app ? made.filter(m => m.doc_type === s.made_in_app).map(m => ({ label: `${m.doc_number} (made in the app)`, to: docPath(o, m.doc_number) })) : [];
     const late = s.state === "missing" && s.due_now;
     const status = s.state === "present" ? <Pill tone="green"><Check className="mr-0.5 inline h-3 w-3" />Present</Pill>
@@ -158,10 +163,24 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
       </div>
     </DropBox>;
   };
-  const needed = rows.filter(r => r.is_required), optional = rows.filter(r => !r.is_required);
+  // the switch: one tab per category that has slots for this order; a dot when a needed one is missing now
+  const CATS: [string, string][] = [["financial", "Financial"], ["logistics", "Logistics"], ["artwork", "Artwork"], ["other", "Other"]];
+  const tabs = CATS.filter(([c]) => rows.some(r => (r.category ?? "other") === c));
+  const active = tabs.some(([c]) => c === cat) ? cat! : tabs[0]?.[0];
+  const shown = rows.filter(r => (r.category ?? "other") === active);
+  const needed = shown.filter(r => r.is_required), optional = shown.filter(r => !r.is_required);
   return <div className="space-y-5">
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{needed.map(card)}</div>
-    {optional.length > 0 && <div><h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">Optional</h3>
+    {tabs.length > 1 && <div role="tablist" aria-label="Document groups" className="flex flex-wrap gap-1 border-b border-gray-200">
+      {tabs.map(([c, label]) => { const of = rows.filter(r => (r.category ?? "other") === c);
+        const done = of.filter(r => r.state !== "missing").length, late = of.some(r => r.state === "missing" && r.due_now);
+        return <button key={c} type="button" role="tab" aria-selected={c === active} onClick={() => setCat(c)}
+          className={cn("-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+            c === active ? "border-indigo-600 text-indigo-700" : "border-transparent text-gray-500 hover:text-gray-900")}>
+          {label}<span className="tabular-nums text-xs text-gray-400">{done}/{of.length}</span>
+          {late && <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-label="missing documents" />}</button>; })}
+    </div>}
+    {needed.length > 0 && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{needed.map(card)}</div>}
+    {optional.length > 0 && <div>{needed.length > 0 && <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-400">Optional</h3>}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{optional.map(card)}</div></div>}
     {loose.length > 0 && <Section title="Other files" sub="Uploaded without a slot">
       <ul className="divide-y divide-gray-100 px-5">{loose.map(d => <FileRow key={d.id} d={d} onOpen={() => open(d)} onRemove={() => setRemove(d)} who={who(d.uploaded_by)} where={d.doc_type} />)}</ul></Section>}
