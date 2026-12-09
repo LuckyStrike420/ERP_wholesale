@@ -164,9 +164,12 @@ test('payments: deposit covered → customer_deposit done on the date the runnin
   x = await steps(db, f);
   assert.equal(x.factory_deposit.state, 'done'); assert.equal(x.factory_deposit.done_s, '2026-10-12');
   assert.notEqual(x.factory_balance.state, 'done');
+  assert.equal(x.erd_known.due_s, '2026-10-19', 'factory deposit 12 Oct + 7 cd');
   await db.query(`select register_supplier_payment($1, '2026-10-30', $2)`, [p, payable - Math.round(payable * 30) / 100]);
   x = await steps(db, f);
   assert.equal(x.factory_balance.state, 'done'); assert.equal(x.factory_balance.done_s, '2026-10-30');
+  assert.equal(x.factory_deposit.done_s, '2026-10-12', 'the balance payment does not move the deposit date');
+  assert.equal(x.erd_known.due_s, '2026-10-19', 'so the steps anchored on it keep their deadline');
   // a PO without deposit: factory deposit not needed
   const q = await mkPO(db, 'P2', s.sup, 'FOB');
   await db.query(`update purchase_orders set deposit_pct = 0 where id = $1`, [q]);
@@ -319,4 +322,29 @@ test('completed order → all done; cancelled → all skipped', async () => {
   assert.equal(kr.length, 18);
   assert.deepEqual([...new Set(kr.map(r => r.state))], ['skipped']);
   assert.ok(kr.every(r => r.skipped_reason === 'Order cancelled' && r.done_on === null));
+});
+
+test('deadlines past skipped or not-needed steps: count from that step\'s own deadline', async () => {
+  const db = await freshDb('2026-11-10'); const s = await seed(db);
+  // 100% deposit: customer_balance not needed; factory_balance counts from its deadline (ETA − 7) + 2 wd
+  const e = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  await db.query(`update sales_orders set deposit_pct = 1 where id = $1`, [e]);
+  let x = await steps(db, e);
+  assert.equal(x.customer_balance.state, 'not_needed'); assert.equal(x.factory_balance.state, 'waiting', 'no ETA yet');
+  const sh = (await one<any>(db, `insert into shipments (eta) values ('2026-12-01') returning id`)).id;
+  await db.query(`insert into shipment_orders (shipment_id, sales_order_id) values ($1, $2)`, [sh, e]);
+  x = await steps(db, e);
+  assert.equal(x.customer_balance.state, 'not_needed'); assert.equal(x.customer_balance.due_s, '2026-11-24');
+  assert.equal(x.factory_balance.due_s, '2026-11-26', 'Tue 24 Nov + 2 wd'); assert.equal(x.factory_balance.state, 'open');
+  // skipped customer deposit: factory deposit counts from the customer deposit's deadline (pi_date + 7 = Fri 9 Oct) + 2 wd
+  const k = await mkOrder(db, { pi: 'F2', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  await db.query(`update sales_orders set pi_date = '2026-10-02' where id = $1`, [k]);
+  assert.equal((await steps(db, k)).factory_deposit.state, 'waiting');
+  await db.query(`insert into order_steps (sales_order_id, code, skipped_reason) values ($1, 'customer_deposit', 'Paid in cash')`, [k]);
+  x = await steps(db, k);
+  assert.equal(x.customer_deposit.state, 'skipped'); assert.equal(x.customer_deposit.due_s, '2026-10-09');
+  assert.equal(x.factory_deposit.due_s, '2026-10-13'); assert.equal(x.factory_deposit.state, 'late');
+  // the skipped step's override is its own deadline too
+  await db.query(`update order_steps set due_override = '2026-11-20' where sales_order_id = $1 and code = 'customer_deposit'`, [k]);
+  assert.equal((await steps(db, k)).factory_deposit.due_s, '2026-11-24');
 });

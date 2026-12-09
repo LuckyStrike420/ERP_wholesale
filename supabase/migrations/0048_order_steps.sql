@@ -185,7 +185,7 @@ ofig as (
   select d.*, v.deposit_due, v.deposit_outstanding, v.outstanding, v.deposit_pct, v.last_payment_date,
          v.deposit_due_date, v.balance_due_date, tol.tol,
          sh.ready_date, sh.etd, sh.eta, sh.has_forwarder,
-         po.po_count, po.first_po_date, po.deposits_paid, po.deposits_none, po.all_paid, po.last_po_payment,
+         po.po_count, po.first_po_date, po.deposits_paid, po.deposits_none, po.all_paid, po.last_po_payment, po.po_deposit_on,
          pl.packing_list_on, dep.deposit_on, comp.*
     from ord d
     cross join (select setting_num('payment_tolerance') as tol) tol
@@ -197,8 +197,16 @@ ofig as (
                           from shipment_orders x join shipments s on s.id = x.shipment_id where x.sales_order_id = d.id) sh
     cross join lateral (select count(*) as po_count, min(p.po_date) as first_po_date,
                                bool_and(p.deposit_outstanding <= tol.tol) as deposits_paid, bool_and(p.deposit_due = 0) as deposits_none,
-                               bool_and(p.fully_paid) as all_paid, max(p.last_payment_date) as last_po_payment
+                               bool_and(p.fully_paid) as all_paid, max(p.last_payment_date) as last_po_payment,
+                               max(pd.deposit_on) as po_deposit_on
                           from v_purchase_orders p
+                          -- per PO, the day the running sum of its payments reached its deposit (like the customer deposit);
+                          -- the order's factory deposit is done on the latest of those days, so a later balance payment does not move it
+                          left join lateral (select min(r.payment_date) as deposit_on from (
+                                 select y.payment_date, sum(a.amount) over (order by y.payment_date, y.created_at, a.id) as running
+                                   from payment_allocations a join payments y on y.id = a.payment_id
+                                  where a.purchase_order_id = p.id and y.voided_at is null and p.deposit_due > 0) r
+                                where r.running >= p.deposit_due - tol.tol) pd on true
                          where p.id in (select l.purchase_order_id from sales_order_lines l where l.sales_order_id = d.id and l.purchase_order_id is not null)) po
     cross join lateral (select min(g.created_at)::date as packing_list_on
                           from generated_documents g where g.sales_order_id = d.id and g.doc_type = 'packing_list') pl
@@ -283,7 +291,7 @@ ev as (
                                 when 'customer_deposit' then s.deposit_on
                                 when 'customer_balance' then s.last_payment_date
                                 when 'customer_paid' then s.last_payment_date
-                                when 'factory_deposit' then s.last_po_payment
+                                when 'factory_deposit' then s.po_deposit_on
                                 when 'factory_balance' then s.last_po_payment end
           when 'components' then case
                                    when s.proof_ref = 'ordered' and s.comp_lines > 0 then s.comp_ordered_on
@@ -325,19 +333,33 @@ dated as (
     case when b.settled = 'done' then coalesce(b.done_at, b.ev_on, b.seen_done_at, app_today()) end as done_on
     from base b
 ),
--- a step anchor counts from the day that step was done; not done (or skipped / not needed) = no deadline yet.
--- A window (not a self-join) keeps a filter on the order (or on order_open / customer) pushed down to the base tables.
+-- A step anchor counts from the day that step was done. When that step is skipped or not needed, it counts from that
+-- step's own deadline (own_due); not done and still needed, or no deadline either = no deadline yet (waiting).
+-- Windows (not self-joins) keep a filter on the order (or on order_open / customer) pushed down to the base tables.
 mapped as (
   select d.*, jsonb_object_agg(d.code, d.done_on) over (partition by d.id, d.order_open, d.customer_id) as done_map
     from dated d
 ),
-final as (
+own_due as (
   select m.*,
     coalesce(m.due_override,
       case when an.anchor_on is not null then
-        greatest(case when m.working_days then add_working_days(an.anchor_on, m.days) else an.anchor_on + m.days end, m.steps_since) end) as due_date
+        greatest(case when m.working_days then add_working_days(an.anchor_on, m.days) else an.anchor_on + m.days end, m.steps_since) end) as own_due
     from mapped m
     cross join lateral (select case when m.anchor = 'step' then (m.done_map ->> m.anchor_step)::date else m.own_anchor_on end as anchor_on) an
+),
+passed as (
+  select o.*, jsonb_object_agg(o.code, case when o.settled in ('skipped','not_needed') then o.own_due end)
+                over (partition by o.id, o.order_open, o.customer_id) as passed_map
+    from own_due o
+),
+final as (
+  select p.*,
+    case when p.anchor = 'step' and p.due_override is null and (p.done_map ->> p.anchor_step) is null and (p.passed_map ->> p.anchor_step) is not null
+         then greatest(case when p.working_days then add_working_days((p.passed_map ->> p.anchor_step)::date, p.days)
+                            else (p.passed_map ->> p.anchor_step)::date + p.days end, p.steps_since)
+         else p.own_due end as due_date
+    from passed p
 )
 select
   f.id as sales_order_id, f.pi_number, f.customer_id, f.customer_name, f.status as order_status, f.order_open, f.flow,
