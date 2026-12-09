@@ -11,7 +11,7 @@ import { useState, type ReactNode } from "react";
 import { useApp, useRows } from "@/app/store";
 import { Link } from "@/app/router";
 import { customerPath } from "@/app/paths";
-import { DataTable, KV, Pill, Section } from "@/app/ui";
+import { DataTable, EmptyState, KV, Pill, Section } from "@/app/ui";
 import { date, money, monthName, pct, qty } from "@/app/format";
 import { useCan } from "@/app/permissions";
 import { cn } from "@/lib/utils";
@@ -76,7 +76,7 @@ export function ReordersWidget({ customer }: { customer?: string | null }) {
   const rows = useRows("v_reorder_patterns").rows.filter(r => r.orders >= 2 && !r.draft_open && (!customer || r.customer_id === customer) && Number(r.days_overdue) > -30)
     .sort((a, b) => Number(b.days_overdue) - Number(a.days_overdue)).slice(0, 7);
   return <Card title="Reorders due" action={<Link to="/customers/health" className="text-xs font-medium text-indigo-600 hover:underline">All customers</Link>}>
-    {!rows.length ? <p className="py-6 text-center text-sm text-gray-500">No reorder expected in the next 30 days.</p> :
+    {!rows.length ? <EmptyState>No reorder expected in the next 30 days.</EmptyState> :
       <ul className="-mx-2 divide-y divide-gray-100">{rows.map(r => <li key={r.customer_id + r.product_id}>
         <Link to={customerPath({ name: r.customer_name })} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
           <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium text-gray-900">{r.customer_name}</div>
@@ -92,7 +92,7 @@ export function HealthWidget({ customer }: { customer?: string | null }) {
   const worst = rows.filter(h => h.score !== "green").sort((a, b) => (a.score === "red" ? 0 : 1) - (b.score === "red" ? 0 : 1)).slice(0, 6);
   return <Card title="Customer health" action={<Link to="/customers/health" className="text-xs font-medium text-indigo-600 hover:underline">View all</Link>}>
     <div className="mb-3 flex gap-4 text-sm">{(["green", "amber", "red"] as const).map(s => <span key={s} className="inline-flex items-center gap-1.5"><HealthDot score={s} /><b className="tabular-nums">{count(s)}</b><span className="text-gray-500">{SCORE_LABEL[s].toLowerCase()}</span></span>)}</div>
-    {!worst.length ? <p className="py-4 text-center text-sm text-gray-500">{rows.length ? "Every customer is healthy." : "Not enough data yet."}</p> :
+    {!worst.length ? <EmptyState className="py-4">{rows.length ? "Every customer is healthy." : "Not enough data yet."}</EmptyState> :
       <ul className="-mx-2 divide-y divide-gray-100">{worst.map(h => <li key={h.customer_id}>
         <Link to={customerPath({ name: h.customer_name })} className="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-gray-50">
           <HealthDot score={h.score} /><span className="min-w-0 flex-1 truncate text-sm text-gray-900">{h.customer_name}</span>
@@ -108,7 +108,7 @@ export function TargetsWidget({ year }: { year: number }) {
   const sum = (k: string, xs = ytd) => xs.reduce((a, r) => a + Number(r[k] ?? 0), 0);
   const hasTargets = rows.some(r => r.revenue_target != null);
   return <Card title={`Targets ${year}`} action={<Link to={`/reports/forecast?year=${year}`} className="text-xs font-medium text-indigo-600 hover:underline">{hasTargets ? "Details" : "Set targets"}</Link>}>
-    {!hasTargets ? <p className="py-6 text-center text-sm text-gray-500">No targets set for {year} yet.</p> : <div className="space-y-4 pt-1">
+    {!hasTargets ? <EmptyState>No targets set for {year} yet.</EmptyState> : <div className="space-y-4 pt-1">
       <Bar label={now.getFullYear() === year ? `${monthName(m)} so far` : "December"} actual={Number(month?.revenue_actual ?? 0)} target={month?.revenue_target} cur={cur} />
       <Bar label="Year to date" actual={sum("revenue_actual")} target={ytd.some(r => r.revenue_target != null) ? sum("revenue_target") : null} cur={cur} />
       {costs && rows.some(r => r.margin_target != null) && <Bar label="Margin, year to date" actual={sum("margin_actual")} target={sum("margin_target")} cur={cur} />}

@@ -6,6 +6,7 @@ import { useCan } from "@/app/permissions";
 import { useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Copy, Download, Pencil, Search, X } from "lucide-react";
 import { toast } from "./notify";
+import { useLoadFailed } from "./store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -133,6 +134,19 @@ function InlineEditor<T>({ r, e, align, onDone }: { r: T; e: ColEdit<T>; align?:
 const toCsv = (cols: Col[], rows: any[]) => [cols.filter(c => c.header).map(c => c.header), ...rows.map(r => cols.filter(c => c.header).map(c => (c.value ? c.value(r) : r[c.key]) ?? ""))]
   .map(line => line.map(v => /[",\n;]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)).join(",")).join("\n");
 
+/**
+ * The text a list shows when it has no rows. It only says "nothing" when every query has answered:
+ * while data is loading it says so, and when a query failed it says it could not load (with a retry),
+ * so a busy database never reads as "nothing overdue" or "every customer has paid".
+ */
+export function EmptyState({ children, loading, className = "py-6" }: { children: ReactNode; loading?: boolean; className?: string }) {
+  const anyLoading = useLoading(); const failed = useLoadFailed(); const { refresh } = useApp();
+  const text = failed
+    ? <>Couldn't load everything. <button type="button" onClick={refresh} className="font-medium text-indigo-600 hover:underline">Try again</button></>
+    : (loading ?? anyLoading) ? "Loading…" : children;
+  return <p className={`${className} text-center text-sm ${failed ? "text-rose-700" : "text-gray-500"}`}>{text}</p>;
+}
+
 export function DataTable<T extends Record<string, any>>({ rows, cols, rowTo, onRow, search, empty = "Nothing here yet", exportName, toolbar, dense, initialSort, loading, rowClass, selectable, bulk }: {
   rows: T[]; cols: Col<T>[]; rowTo?: (r: T) => string | null | undefined; onRow?: (r: T) => void; search?: boolean; empty?: ReactNode; exportName?: string; toolbar?: ReactNode;
   dense?: boolean; initialSort?: [string, 1 | -1]; loading?: boolean; rowClass?: (r: T) => string | undefined;
@@ -213,7 +227,7 @@ export function DataTable<T extends Record<string, any>>({ rows, cols, rowTo, on
                         </span>}
                   </td>; })}
               </tr>; })}
-            {!shown.length && <tr><td colSpan={cols.length + (selectable ? 1 : 0)} className="px-4 py-10 text-center text-sm text-gray-500">{isLoading && !rows.length ? "Loading…" : empty}</td></tr>}
+            {!shown.length && <tr><td colSpan={cols.length + (selectable ? 1 : 0)} className="px-4 py-10 text-center text-sm text-gray-500">{!rows.length ? <EmptyState loading={isLoading} className="">{empty}</EmptyState> : empty}</td></tr>}
           </tbody>
         </table>
       </div>

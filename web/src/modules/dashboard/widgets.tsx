@@ -10,7 +10,7 @@ import { ArrowRight, Clock } from "lucide-react";
 import { useRows } from "@/app/store";
 import { Link } from "@/app/router";
 import { orderPath, poPath, shipmentPath } from "@/app/paths";
-import { Pill, SeverityPill } from "@/app/ui";
+import { EmptyState, Pill, SeverityPill } from "@/app/ui";
 import { BUCKET_LABEL, BUCKET_TONE, date, days, money, monthName, pct, STATUS_LABEL, STATUS_ORDER } from "@/app/format";
 import { cn } from "@/lib/utils";
 import { TaskItems } from "@/modules/tasks/Tasks";
@@ -38,7 +38,7 @@ export function Card({ title, action, children, className }: { title: ReactNode;
 }
 const More = ({ to, children = "View all" }: { to: string; children?: ReactNode }) =>
   <Link to={to} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-500">{children}<ArrowRight className="h-3 w-3" /></Link>;
-const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-gray-500">{children}</p>;
+const Empty = ({ children }: { children: ReactNode }) => <EmptyState>{children}</EmptyState>;
 
 // ---------------- KPI strip ----------------
 function Kpi({ label, children, hint, to, tone }: { label: string; children: ReactNode; hint?: ReactNode; to?: string; tone?: "bad" | "warn" }) {

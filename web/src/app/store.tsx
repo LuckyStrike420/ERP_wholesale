@@ -39,13 +39,24 @@ let pending = 0; const listeners = new Set<() => void>();
 const setPending = (d: number) => { pending += d; listeners.forEach(l => l()); };
 export const useLoading = () => useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => pending > 0);
 
+// queries that failed in this data version: a screen must never say "nothing" when it simply could not load
+const failed = new Set<string>();
+const markFailed = (key: string, on: boolean) => {
+  if (on === failed.has(key)) return;
+  if (on) failed.add(key); else failed.delete(key);
+  listeners.forEach(l => l());
+};
+export const useLoadFailed = () => useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => failed.size > 0);
+
 /**
  * Shared cache: every table/view query is fetched once per data version, however many components ask for it,
  * and the last known rows are shown at once (also when you come back to a page) while fresh rows load.
  */
 const cache = new Map<string, { version: number; rows: any[]; promise?: Promise<any[]> }>();
-// at most a few queries at the same time: the small database server answers 4 quickly rather than 15 slowly (and timing out)
-const MAX_PARALLEL = 4; let running = 0; const waiting: (() => void)[] = [];
+// at most 2 queries at the same time. Measured on live (9 Dec 2026): a heavy view answers in 0.2-1 s on its own,
+// but 12 at once took 5-9 s each and some hit the statement timeout. The small database server has little CPU, and it
+// slows down further after a burst of work, so fewer queries at once means each one finishes within the time limit.
+const MAX_PARALLEL = 2; let running = 0; const waiting: (() => void)[] = [];
 async function limited<T>(job: () => Promise<T>): Promise<T> {
   if (running >= MAX_PARALLEL) await new Promise<void>(r => waiting.push(r));
   running++;
@@ -59,8 +70,8 @@ function fetchShared<T>(db: DataClient, key: string, from: string, opts: SelectO
   // a busy database (statement timeout) gets one quiet second try before we bother the user
   const load = () => limited(() => db.select<T>(from, opts));
   entry.promise = load().catch(e => isTimeout(e) ? new Promise(r => setTimeout(r, 3000)).then(load) : Promise.reject(e))
-    .then(rows => { entry.rows = rows; entry.promise = undefined; return rows; })
-    .catch(e => { entry.promise = undefined; entry.version = -1; throw e; })   // keep the old rows; fetch again next time
+    .then(rows => { entry.rows = rows; entry.promise = undefined; markFailed(key, false); return rows; })
+    .catch(e => { entry.promise = undefined; entry.version = -1; markFailed(key, true); throw e; })   // keep the old rows; fetch again next time
     .finally(() => setPending(-1));
   cache.set(key, entry);
   return entry.promise as Promise<T[]>;

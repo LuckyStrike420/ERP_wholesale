@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { useApp, useRows } from "@/app/store";
 import { Link, useNav, useParams, useQuery, usePath } from "@/app/router";
 import { batchPath } from "./Batches";
-import { ConfirmDialog, DataTable, Loading, NotFound, PageHeader, Pill, Section, TabLinks, selectClass } from "@/app/ui";
+import { ConfirmDialog, DataTable, EmptyState, Loading, NotFound, PageHeader, Pill, Section, TabLinks, selectClass } from "@/app/ui";
 import { date, dateTime, money, qty, today } from "@/app/format";
 import { cn } from "@/lib/utils";
 
@@ -165,7 +165,7 @@ export function LowStockWidget() {
   const rows = useRows("v_product_stock").rows.filter(p => p.below_min).sort((a, b) => Number(a.stock) - Number(b.stock));
   return <section className="flex h-full flex-col rounded-xl border border-gray-200/80 bg-white shadow-sm">
     <header className="flex items-center justify-between px-5 pb-2 pt-4"><h2 className="text-sm font-semibold text-gray-900">Low stock (NL)</h2><Link to="/stock" className="text-xs font-medium text-indigo-600 hover:underline">NL stock</Link></header>
-    <div className="px-5 pb-4">{!rows.length ? <p className="py-6 text-center text-sm text-gray-500">Every product is above its minimum.</p> :
+    <div className="px-5 pb-4">{!rows.length ? <EmptyState>Every product is above its minimum.</EmptyState> :
       <ul className="divide-y divide-gray-100">{rows.slice(0, 7).map(p => { const perWeek = Number(p.sold_90d) / 13;
         return <li key={p.product_id} className="flex items-center justify-between gap-3 py-2 text-sm"><span className="min-w-0 truncate text-gray-900">{p.product_name}</span>
           <span className="text-right text-xs"><b className={cn("text-sm tabular-nums", Number(p.stock) <= 0 ? "text-rose-600" : "text-amber-700")}>{qty(p.stock)}</b> <span className="text-gray-500">/ min {qty(p.min_stock)}{perWeek > 0 ? ` · ~${Math.max(0, Math.floor(Number(p.stock) / perWeek))} wk left` : ""}</span></span></li>; })}</ul>}</div>
