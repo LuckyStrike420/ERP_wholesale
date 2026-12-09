@@ -79,10 +79,12 @@ test('payment terms: changing the term changes the deposit; existing customers a
   assert.equal((await one<any>(db, `select payment_term_name from v_orders where pi_number = 'T5'`)).payment_term_name, '20% deposit / 80% balance');
 });
 
-test('tasks are always linked, show on the customer of their order, and appear with notes, payments and documents in the timeline', async () => {
+test('tasks may stand alone (0046), show on the customer of their order, and appear with notes, payments and documents in the timeline', async () => {
   const db = await freshDb('2026-11-10'); const s = await seed(db);
   const id = await mkOrder(db, { pi: 'T6', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 10 }] });
-  await assert.rejects(db.query(`insert into tasks (title) values ('floating task')`), /check/);
+  const loose = await one<any>(db, `insert into tasks (title) values ('Agent: vraag over Sigma TV') returning id`);
+  const lv = await one<any>(db, `select * from v_tasks where id = $1`, [loose.id]);
+  assert.deepEqual([lv.title, lv.pi_number, lv.customer_name], ['Agent: vraag over Sigma TV', null, null]);
   const task = (await one<any>(db, `insert into tasks (title, due_date, sales_order_id) values ('Chase deposit', '2026-11-08', $1) returning *`, [id]));
   assert.equal(task.customer_id, s.cust);
   let v = await one<any>(db, `select * from v_tasks where id = $1`, [task.id]);
