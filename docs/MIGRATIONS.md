@@ -53,6 +53,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0047_figures_refresh_safe_delete.sql` | `0047_figures_refresh_safe_delete` | ja (9 dec 2026) |
 | `0048_order_steps.sql` | `0048_order_steps` | **nee** (klaar, nog toepassen) |
 | `0049_step_actions.sql` | `0049_step_actions` | **nee** (klaar, nog toepassen) |
+| `0050_steps_go_live.sql` | `0050_steps_go_live` | **nee** (klaar, nog toepassen) |
 
 ## Regels
 

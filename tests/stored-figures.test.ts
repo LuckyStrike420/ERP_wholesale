@@ -36,6 +36,8 @@ test('a cost-rule change refreshes existing lines', async () => {
 
 test('automation rules still run once after an order change', async () => {
   const db = await freshDb(); const s = await seed(db);
+  // the chase rules are off since 0050 (order steps took over); switched on here to test the engine
+  await db.query(`update automation_rules set active = true where action = 'task' and only_if in ('deposit_open','balance_open')`);
   await mkOrder(db, { pi: 'S4', type: 'FOB', customer: s.cust, status: 'pi_sent', lines: [{ product: s.fixed, qty: 100, price: 10 }] });
   const tasks = await all(db, `select title from tasks where title like 'Chase deposit PI S4%'`);
   assert.equal(tasks.length, 1);

@@ -5,6 +5,8 @@ import { seed, mkOrder, num } from './fixtures.ts';
 
 test('starting rules: PI sent → deposit task once; ETA within 14 days → balance task; low margin → flag', async () => {
   const db = await freshDb('2026-11-10'); const s = await seed(db);
+  // 0050 switched the two chase rules off (the order steps took over); the engine itself still works when they are on
+  await db.query(`update automation_rules set active = true where action = 'task' and only_if in ('deposit_open','balance_open')`);
   const id = await mkOrder(db, { pi: 'A1', type: 'FOB', customer: s.cust, poDate: '2026-11-01', lines: [{ product: s.fixed, qty: 100, price: 10 }] });
   // the order is created as "PI sent" and its deposit is open: one task, made at once
   let tasks = await all<any>(db, `select title, due_date::text as due, sales_order_id from tasks`);
