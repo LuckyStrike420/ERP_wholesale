@@ -46,6 +46,8 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0040_commissions.sql` | `0040_commissions` + `0040_commissions_attention` (in twee delen toegepast) | ja (23 nov 2026) |
 | `0041_doc_slot_sets.sql` | `0041_doc_slot_sets` + `0041_doc_slot_sets_fob` (in twee delen toegepast) | ja (24 nov 2026) |
 | `0042_lock_function_access.sql` | `0042_lock_function_access` | **nee** (klaar, nog toepassen) |
+| `0043_stored_line_figures.sql` | `0043_stored_line_figures` | **nee** (klaar, nog toepassen) |
+| `0044_figures_drift_log.sql` | `0044_figures_drift_log` | **nee** (klaar, nog toepassen) |
 
 ## Regels
 

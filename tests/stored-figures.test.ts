@@ -49,3 +49,15 @@ test('a bulk load with automations switched off still stores the figures', async
   assert.equal(Number((await one(db, `select count(*) as n from order_line_figures`)).n), 1);
   assert.equal((await all(db, `select 1 from tasks where title like 'Chase deposit PI S5%'`)).length, 0);
 });
+
+test('a difference between stored and calculated figures is logged, never silent', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  await mkOrder(db, { pi: 'S6', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 100, price: 10 }] });
+  assert.equal(Number((await one(db, `select check_figures_drift() as n`)).n), 0);
+  assert.equal(Number((await one(db, `select count(*) as n from figures_drift_log`)).n), 0);
+  await db.exec(`update order_line_figures set revenue = revenue + 1`);   // simulate a missed refresh
+  assert.equal(Number((await one(db, `select check_figures_drift() as n`)).n), 2);   // the stored row and the calculated one
+  assert.equal(Number((await one(db, `select count(*) as n from figures_drift_log`)).n), 1);
+  assert.equal(Number((await one(db, `select refresh_order_figures() as n`)).n), 1);
+  assert.equal(Number((await one(db, `select check_figures_drift() as n`)).n), 0);
+});

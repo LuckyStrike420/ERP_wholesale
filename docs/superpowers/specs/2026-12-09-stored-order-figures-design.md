@@ -128,3 +128,24 @@ Goals, measured and reported (not pass/fail) *(my call)*:
 - The exact column split between stored and date-calculated parts of `v_orders`, following the rule above (anything that reads `app_today()` stays calculated).
 - Index choice on the figure tables.
 - Whether `order_figures` and `order_line_figures` are refreshed by one function or two.
+
+## Changes during build (9 Dec 2026)
+
+Found while reading the code; each keeps the goals and anti-goals.
+
+1. **Only line figures are stored** (`order_line_figures`), not order figures. Every heavy view (`v_orders`, `v_attention`, `v_purchase_orders`, open items, cash flow, health) builds on `v_order_lines`, so they all get cheaper without splitting `v_orders` into stored and date-based columns. Storing order totals too is the next lever if live is still too slow.
+2. **One full refresh per transaction instead of mapping each input to its orders.** Lines share supplier-invoice variance across a PO, landed costs across shipments and batches, and costs across products, so a narrow mapping would be the easiest place to miss a link. A full refresh at 300 orders costs about 130 ms per save locally, which is less than before, because automations now also run once per save instead of once per statement.
+3. **Same-transaction fallback.** Inside a transaction that changed an input, `v_order_lines` reads the live calculation. 4 existing tests (previews, approvals gate, payment terms) depend on this.
+4. **Drift notice:** logged in `figures_drift_log` nightly (0044). The dashboard notice moves to the redesign; `v_attention` is not touched.
+
+**Measured locally** (PGlite, 300 orders / 600 lines, as a signed-in user), old → new:
+
+| View | Old | New |
+|---|---:|---:|
+| `v_order_lines` | 77 ms | 25 ms |
+| `v_orders` | 137 ms | 73 ms |
+| `v_attention` | 264 ms | 129 ms |
+| `v_open_items` | 176 ms | 101 ms |
+| `v_cash_flow` | 213 ms | 62 ms |
+| `v_customer_health` | 219 ms | 106 ms |
+| Save one order | 168 ms | 131 ms |
