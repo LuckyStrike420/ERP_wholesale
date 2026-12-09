@@ -1,6 +1,6 @@
 /**
- * Favourites (pinned records, saved per user in the database) and recently viewed records (kept in this browser).
- * Record pages call useRecord(...); the side menu lists recent records and Cmd+K lists both.
+ * Recently viewed records (kept in this browser) and the favourites list shown in Cmd+K.
+ * Record pages call useRecord(...); the side menu lists recent records.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { useRows } from "./store";

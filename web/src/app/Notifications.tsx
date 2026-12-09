@@ -16,7 +16,7 @@ const ago = (v: string) => {
   const s = (Date.now() - new Date(v).getTime()) / 1000;
   return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
 };
-const where = (n: any) => n.kind === "approval_request" ? "/approvals" : n.task_id ? taskPath({ id: n.task_id }) : n.sales_order_id ? orderPath({ pi_number: n.pi_number, id: n.sales_order_id })
+const where = (n: any) => n.task_id ? taskPath({ id: n.task_id }) : n.sales_order_id ? orderPath({ pi_number: n.pi_number, id: n.sales_order_id })
   : n.purchase_order_id ? poPath({ po_number: n.po_number }) : n.customer_id ? customerPath({ name: n.customer_name }) : n.supplier_id ? supplierPath({ name: n.supplier_name }) : "/";
 const about = (n: any) => [n.pi_number && `PI ${n.pi_number}`, n.po_number && `PO ${n.po_number}`, n.customer_name, n.supplier_name].filter(Boolean).join(" · ");
 

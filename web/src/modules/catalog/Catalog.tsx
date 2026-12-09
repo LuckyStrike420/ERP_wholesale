@@ -73,7 +73,7 @@ export function ProductForm() {
     { name: "carton_height_cm", label: "Carton height (cm)", type: "number", span: 1, section: "Packing" }, { name: "units_20ft", label: "Pieces 20ft", type: "number", span: 1, section: "Packing" },
     { name: "units_40ft", label: "Pieces 40ft", type: "number", span: 1, section: "Packing" }, { name: "units_40hc", label: "Pieces 40HC", type: "number", span: 1, section: "Packing" },
     { name: "notes", label: "Note", type: "textarea", section: "Note" }];
-  return <FormPage title={row ? <span className="flex items-center gap-2">{row.name}</span> : "New product"} back={{ to: "/products", label: "Products" }} fields={fields}
+  return <FormPage title={row ? row.name : "New product"} back={{ to: "/products", label: "Products" }} fields={fields}
     sub={row ? "A changed cost rule is saved as a new version from the chosen date; the old version stays. Orders with a supplier invoice or a completed status keep their final cost." : undefined}
     aside={row ? <RecipeSection product={row} /> : undefined}
     initial={row ? { ...row, ...Object.fromEntries(TYPES.flatMap(t => { const x = row[t.toLowerCase()]; const k = t.toLowerCase(); return [[`${k}_basis`, x?.cost_basis], [`${k}_share`, x?.share_above_basis], [`${k}_royalty`, x?.royalty_per_unit]]; })) } : { unit: "pcs" }}
@@ -114,7 +114,7 @@ export function Prices() {
   const prices = useRows("price_agreements").rows; const products = useRows("products").rows; const customers = useRows("customers").rows;
   const pN = Object.fromEntries(products.map(p => [p.id, p.name])); const cN = Object.fromEntries(customers.map(c => [c.id, c.name]));
   return <>
-    <PageHeader title="Price agreements" sub="An agreement applies when product, customer, type and the exact sale price match on the order date."/>
+    <PageHeader title="Price agreements" sub="An agreement applies when product, customer, type and the exact sale price match on the order date."><LinkButton to="/prices/new"><Plus />New agreement</LinkButton></PageHeader>
     <Section><DataTable rows={prices} search exportName="price-agreements" rowTo={a => pricePath(a)} empty="No price agreements yet" cols={[
       { key: "product", header: "Product", value: p => pN[p.product_id], render: p => <span className="font-semibold text-gray-900">{pN[p.product_id]}</span> },
       { key: "customer", header: "Customer", value: p => cN[p.customer_id], render: p => cN[p.customer_id] ?? <span className="text-gray-400">standard</span> },

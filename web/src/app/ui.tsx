@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from "@/lib/utils";
 import { errorText, useApp, useLoading } from "./store";
 import { Link, useNav, usePath } from "./router";
+import { isHidden } from "./hidden";
 import { PAYMENT_LABEL, STATUS_LABEL } from "./format";
 import { Combobox } from "./Combobox";
 import { CREATABLE_FIELD, quickCreate } from "./quickCreate";
@@ -72,7 +73,7 @@ export function Notice({ tone = "amber", title, children, className }: { tone?: 
 export function TabLinks({ tabs }: { tabs: { to: string; label: ReactNode; count?: number }[] }) {
   const path = usePath();
   return <nav className="mb-5 flex gap-1 border-b border-gray-200">
-    {tabs.map(t => { const on = path === t.to;
+    {tabs.filter(t => !isHidden(t.to)).map(t => { const on = path === t.to;
       return <Link key={t.to} to={t.to} className={cn("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
         on ? "border-indigo-600 text-gray-900" : "border-transparent text-gray-500 hover:text-gray-900")}>{t.label}
         {t.count != null && <span className={cn("rounded-full px-1.5 text-[11px] tabular-nums", on ? "bg-indigo-50 text-indigo-700" : "bg-gray-100 text-gray-600")}>{t.count}</span>}</Link>; })}

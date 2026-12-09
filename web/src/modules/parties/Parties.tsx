@@ -1,7 +1,6 @@
 /**
  * Customers and suppliers: /customers, /customers/new, /customers/jml, /customers/jml/edit (same for /suppliers).
  */
-import { HealthDot } from "@/modules/insights/Insights";
 import { addressFields } from "@/app/countries";
 import { Pencil, Plus } from "lucide-react";
 import { useApp, useRows } from "@/app/store";
@@ -35,12 +34,11 @@ const terms = (x: any) => !x ? "–" : x.term ? x.term.name : `${pct(x.deposit_p
 const termLine = (x: any) => !x ? "–" : x.term ? <div><div className="text-gray-900">{x.term.name}</div><div className="text-xs text-gray-500">{termText(x.term)}</div></div> : terms(x);
 
 export function Customers() {
-  const { rows } = useCustomers(); const health = useRows("v_customer_health").rows;
+  const { rows } = useCustomers();
   return <>
     <PageHeader title="Customers" sub="One record per customer, with a payment term per order type.">
       <LinkButton to="/customers/new"><Plus />New customer</LinkButton></PageHeader>
     <Section><DataTable rows={rows} search exportName="customers" rowTo={c => customerPath(c)} cols={[
-      { key: "health", header: "", width: "2rem", value: c => ({ red: 0, amber: 1, green: 2 } as any)[health.find(h => h.customer_id === c.id)?.score] ?? 3, render: c => <HealthDot score={health.find(h => h.customer_id === c.id)?.score} /> },
       { key: "name", header: "Customer", render: c => <div><div className="font-semibold text-gray-900">{c.name}</div><div className="text-xs text-gray-500">{[c.country, c.contact_name].filter(Boolean).join(" · ")}</div></div> },
       { key: "exw", header: "EXW terms", value: c => c.exw?.deposit_pct, render: c => terms(c.exw) },
       { key: "fob", header: "FOB terms", value: c => c.fob?.deposit_pct, render: c => terms(c.fob) },
@@ -62,7 +60,7 @@ export function CustomerDetail() {
   const last = orders.find(o => o.status !== "cancelled");
   const lastPay = orders.map(o => o.last_payment_date).filter(Boolean).sort().pop();
   return <>
-    <PageHeader back={{ to: "/customers", label: "Customers" }} title={<span className="flex items-center gap-2">{c.name}</span>} sub={[c.country, c.contact_name, c.email].filter(Boolean).join(" · ") || undefined}>
+    <PageHeader back={{ to: "/customers", label: "Customers" }} title={c.name} sub={[c.country, c.contact_name, c.email].filter(Boolean).join(" · ") || undefined}>
       <LinkButton to={`/orders/new`} variant="outline"><Plus />New order</LinkButton>
       <LinkButton to={customerPath(c, "/edit")} variant="outline"><Pencil />Edit</LinkButton><CustomizeButton lay={lay} /></PageHeader>
     <BlockGrid lay={lay} blocks={[
@@ -160,7 +158,7 @@ export function SupplierDetail() {
   useRecord(rec);
   if (!s) return loading ? <Loading /> : <NotFound what="Supplier" back={{ to: "/suppliers", label: "All suppliers" }} />;
   return <>
-    <PageHeader back={{ to: "/suppliers", label: "Suppliers" }} title={<span className="flex items-center gap-2">{s.name}</span>} sub={[s.country, s.contact_name, s.email].filter(Boolean).join(" · ") || undefined}>
+    <PageHeader back={{ to: "/suppliers", label: "Suppliers" }} title={s.name} sub={[s.country, s.contact_name, s.email].filter(Boolean).join(" · ") || undefined}>
       <LinkButton to={supplierPath(s, "/edit")} variant="outline"><Pencil />Edit</LinkButton></PageHeader>
     <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       {[s.eur, s.usd].filter(Boolean).map(x => <Stat key={x.currency} label={`Still to pay ${x.currency}`} value={money(x.outstanding, x.currency)} tone={Number(x.overdue) > 0 ? "bad" : undefined} />)}
