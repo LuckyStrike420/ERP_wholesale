@@ -1,6 +1,6 @@
 /**
- * The order page below its fixed top (status path, key figures, next actions) is split into tabs, like record pages in Salesforce:
- * Overview · Logistics · Payments · Documents · Tasks & notes · History.
+ * The order page below its fixed top (header with the next step, step columns, order lines) is split into tabs:
+ * Shipping · Money · Documents · Notes · History.
  * The tab is in the address (?tab=documents), so a link can open the right one; the last one used is remembered.
  * Each tab keeps its own block layout (Customize layout), saved per user.
  */
@@ -13,13 +13,12 @@ import { date, money, qty } from "@/app/format";
 import { cn } from "@/lib/utils";
 import { calc } from "@/modules/documents/ShippingDocument";
 
-export type Tab = "overview" | "logistics" | "payments" | "documents" | "notes" | "history";
-const LABEL: Record<Tab, string> = { overview: "Overview", logistics: "Logistics", payments: "Payments", documents: "Documents", notes: "Tasks & notes", history: "History" };
+export type Tab = "shipping" | "money" | "documents" | "notes" | "history";
+const LABEL: Record<Tab, string> = { shipping: "Shipping", money: "Money", documents: "Documents", notes: "Notes", history: "History" };
 /** which blocks each tab shows */
 export const TABS: Record<Tab, string[]> = {
-  overview: ["details", "money", "costs", "lines"],
-  logistics: ["shipment", "packing", "shipping_docs"],
-  payments: ["schedule", "payments", "supplier_payments"],
+  shipping: ["details", "shipment", "packing", "shipping_docs"],
+  money: ["schedule", "payments", "supplier_payments", "costs", "money"],
   documents: ["slots"],
   notes: ["tasks", "notes"],
   history: ["history"],
@@ -30,10 +29,10 @@ const isTab = (t: any): t is Tab => typeof t === "string" && t in TABS;
 export function useOrderTab(): [Tab, (t: Tab) => void] {
   const q = useQuery(); const nav = useNav();
   let saved: string | null = null; try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
-  const tab: Tab = isTab(q.get("tab")) ? q.get("tab") as Tab : isTab(saved) ? saved : "overview";
+  const tab: Tab = isTab(q.get("tab")) ? q.get("tab") as Tab : isTab(saved) ? saved : "shipping";
   const set = (t: Tab) => {
     try { localStorage.setItem(KEY, t); } catch { /* private mode */ }
-    const p = new URLSearchParams(window.location.search); if (t === "overview") p.delete("tab"); else p.set("tab", t);
+    const p = new URLSearchParams(window.location.search); if (t === "shipping") p.delete("tab"); else p.set("tab", t);
     const path = window.location.pathname.slice(BASE.length) || "/";
     nav(`${path}${p.toString() ? `?${p}` : ""}`, { replace: true });
   };
@@ -62,8 +61,8 @@ export function TabBlocks({ page, blocks }: { page: string; blocks: Block[] }) {
   </>;
 }
 
-/** Overview: what we receive and what we pay, in short; the details are on the Payments tab */
-export function MoneySummary({ o, lines, costs, onDetails }: { o: any; lines: any[]; costs: boolean; onDetails: () => void }) {
+/** Money tab: what we receive and what we pay, in short */
+export function MoneySummary({ o, lines, costs, onDetails }: { o: any; lines: any[]; costs: boolean; onDetails?: () => void }) {
   const all = useRows(costs ? "v_purchase_orders" : null).rows;
   const ids = [...new Set(lines.map(l => l.purchase_order_id).filter(Boolean))];
   const pos = all.filter(p => ids.includes(p.id));
@@ -81,12 +80,12 @@ export function MoneySummary({ o, lines, costs, onDetails }: { o: any; lines: an
       ? <span className={Number(p.overdue_amount) > 0.01 ? "text-rose-600" : ""}>{money(p.outstanding, p.currency)} to pay{p.balance_due_date ? ` · due ${date(p.balance_due_date)}` : ""}</span>
       : <span className="text-emerald-700">paid</span>]);
   }
-  return <Section title="Money" action={<button type="button" onClick={onDetails} className="text-xs font-medium text-indigo-600 hover:underline">All payments →</button>}>
+  return <Section title="Money" action={onDetails && <button type="button" onClick={onDetails} className="text-xs font-medium text-indigo-600 hover:underline">All payments →</button>}>
     <KV items={items} />
   </Section>;
 }
 
-/** Logistics: cartons, weight and volume worked out from the products' carton data (the packing list can change them) */
+/** Shipping: cartons, weight and volume worked out from the products' carton data (the packing list can change them) */
 export function PackingSummary({ lines, products, shipment }: { lines: any[]; products: any[]; shipment: any }) {
   const rows = lines.filter(l => Number(l.qty) > 0).map(l => {
     const p = products.find(x => x.id === l.product_id) ?? {};

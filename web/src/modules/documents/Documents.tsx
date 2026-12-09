@@ -193,7 +193,7 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
   </div>;
 }
 
-function DropBox({ onFiles, className, children }: { onFiles: (f: FileList) => void; className?: string; children: ReactNode }) {
+export function DropBox({ onFiles, className, children }: { onFiles: (f: FileList) => void; className?: string; children: ReactNode }) {
   const [drag, setDrag] = useState(false);
   return <div onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={e => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
     className={cn(className, drag && "ring-2 ring-indigo-400")}>{children}</div>;

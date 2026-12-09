@@ -1,20 +1,19 @@
 import { OrderCosts } from "@/modules/costs/LandedCosts";
 import { incotermHint, incotermText } from "./incoterms";
-import { OrderRuleChecks } from "@/modules/admin/ValidationRules";
 import { useCan } from "@/app/permissions";
-import { OrderApproval } from "@/modules/approvals/Approvals";
 import { OrderShipment, OrderSupplierPayments } from "./OrderSupply";
 import { useMemo, useState } from "react";
-import { AlertTriangle, Ban, Flag, ClipboardList, Copy, FileText, Pencil, Plus, Receipt, Trash2 } from "lucide-react";
+import { Ban, ClipboardList, Copy, FileText, Pencil, Plus, Receipt, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useApp, useRows } from "@/app/store";
 import { Link, useNav, useParams } from "@/app/router";
-import { customerPath, orderPath, poPath, shipmentPath } from "@/app/paths";
-import { ConfirmDialog, DataTable, KV, LinkButton, Loading, NotFound, PageHeader, PaymentPill, Pill, Section, SeverityPill, Stat, StatusPill, selectClass, type Col } from "@/app/ui";
-import { date, money, marginPct, pct, qty, SOURCE_LABEL, STATUS_LABEL, STATUS_ORDER, SHIP_LABEL, termWhen } from "@/app/format";
+import { orderPath, poPath, shipmentPath } from "@/app/paths";
+import { ConfirmDialog, DataTable, KV, LinkButton, Loading, NotFound, Pill, Section, type Col } from "@/app/ui";
+import { date, money, marginPct, pct, qty, SOURCE_LABEL, SHIP_LABEL, termWhen } from "@/app/format";
 import { useOrder } from "./data";
 import { OrderTimeline } from "./Timeline";
-import { OrderPath } from "./OrderPath";
+import { OrderHeader } from "./OrderHeader";
+import { OrderSteps } from "@/modules/steps/OrderSteps";
 import { type Block } from "@/app/Layout";
 import { MoneySummary, OrderTabs, PackingSummary, TABS, TabBlocks, useOrderTab } from "./OrderTabs";
 import { useRecord } from "@/app/Favorites";
@@ -33,9 +32,7 @@ export default function OrderDetail() {
   const writeOffs = useRows(id && "write_offs", { eq: { sales_order_id: id } }).rows;
   const shipLinks = useRows(id && "shipment_orders", { eq: { sales_order_id: id } }).rows;
   const shipments = useRows("v_shipments").rows;
-  const attention = useRows("v_attention").rows;
   const terms = useRows("payment_terms").rows;
-  const flags = useRows(id && "v_order_flags", { eq: { sales_order_id: id } }).rows;
   const delivery = useRows(id && "v_order_delivery", { eq: { sales_order_id: id } }).rows[0];
   const products = useRows("products").rows;
   const pos = useRows("v_purchase_orders").rows;
@@ -53,13 +50,13 @@ export default function OrderDetail() {
   if (!o) return loading ? <Loading what="Loading order…" /> : <NotFound what={`Order ${ref}`} back={{ to: "/orders", label: "All orders" }} />;
   const cur = o.currency; const locked = ["completed", "cancelled"].includes(o.status);
   const base = orderPath(o);
-  const mine = attention.filter(a => a.entity_id === o.id || lines.some(l => l.id === a.entity_id));
   const shipment = shipments.find(s => shipLinks.some(l => l.shipment_id === s.id));
   const customer = customers.find(c => c.id === o.customer_id);
   const late = Number(o.overdue_amount) > 0;
   const withoutPo = lines.filter(l => !l.purchase_order_id && !l.own_stock && Number(l.qty) > 0);
   const term = terms.find(t => t.id === o.payment_term_id);
   const open = Number(o.outstanding) > 0.01;
+  const orderPos = [...new Set(lines.map(l => l.purchase_order_id).filter(Boolean))].map(pid => po[pid]).filter(Boolean);
   // where a due date comes from: typed on the order, the payment term, or nothing yet (and why)
   const dueText = (d: any, set: boolean, anchor: string | null, days: any) => d
     ? <span>{date(d)} <span className="text-xs text-gray-400">{set ? "set on this order" : term ? termWhen(anchor, days) : ""}</span></span>
@@ -135,9 +132,8 @@ export default function OrderDetail() {
             { key: "x", header: "", render: (r: any) => r.pid && !r.voided ? <Link to={`/payments/${String(r.pid).slice(0, 8)}/void?back=${encodeURIComponent(base)}`} className="text-xs text-rose-600 hover:underline">void</Link> : null }]} />
       </Section> },
       { id: "tasks", title: "Tasks", size: "half", node: <TasksSection eq={{ sales_order_id: o.id }} hide={["order", "customer"]} newLink={newTaskPath({ order: o.pi_number ?? `draft-${o.id.slice(0, 8)}`, back: base })} /> },
-      { id: "timeline", title: "Timeline", size: "half", node: <OrderTimeline o={o} /> },
       { id: "shipping_docs", title: "Shipping documents", size: "half", node: <ShippingDocumentsSection o={o} /> },
-      { id: "money", title: "Money", size: "half", node: <MoneySummary o={o} lines={lines} costs={costs} onDetails={() => setTab("payments")} /> },
+      { id: "money", title: "Money", size: "half", node: <MoneySummary o={o} lines={lines} costs={costs} /> },
       { id: "packing", title: "Packing", size: "half", node: <PackingSummary lines={lines} products={products} shipment={shipment} /> },
       { id: "slots", title: "Documents", node: <OrderDocSlots o={o} shipment={shipment} lines={lines} /> },
       { id: "notes", title: "Notes", size: "half", node: <OrderTimeline o={o} mode="notes" /> },
@@ -146,9 +142,7 @@ export default function OrderDetail() {
   const blocks: Record<string, Block> = Object.fromEntries(blockList.map(b => [b.id, b]));
 
   return <>
-    <PageHeader back={{ to: "/orders", label: "Orders" }}
-      title={<span className="flex flex-wrap items-center gap-3">{o.pi_number ? `PI ${o.pi_number}` : "Draft order"}<StatusPill status={o.status} /><PaymentPill status={o.payment_status} /></span>}
-      sub={<>{customer ? <Link to={customerPath(customer)} className="text-gray-700 hover:text-indigo-600">{o.customer_name}</Link> : o.customer_name} · {delivery ? incotermText(delivery.incoterm, delivery.delivery_place) : o.order_type} · {cur}{o.customer_po ? ` · customer PO ${o.customer_po}` : ""}</>}>
+    <OrderHeader o={o} base={base} customer={customer} term={term} delivery={delivery} pos={orderPos} costs={costs}>
       {!["draft", "cancelled"].includes(o.status) && can("register_payments") && <LinkButton to={`${base}/payment`}><Receipt />Register payment</LinkButton>}
       <LinkButton to={`${base}/edit`} variant="outline"><Pencil />Edit</LinkButton>
       {o.pi_number && <LinkButton to={`${base}/pi`} variant="outline"><FileText />PI (PDF)</LinkButton>}
@@ -160,31 +154,16 @@ export default function OrderDetail() {
       {can("delete_records") && (o.status === "draft" || o.status === "cancelled") && <Button variant="ghost" className="text-rose-600" onClick={() => setConfirm({ title: `Delete ${o.pi_number ? `PI ${o.pi_number}` : "this draft"}?`, label: "Delete order",
         body: "The order, its lines, tasks, notes and documents go to the recycle bin and can be restored there for 30 days (Admin → Recycle bin). An order with payments, a shipment or an invoice cannot be deleted.",
         go: () => run(async () => { await db.remove("sales_orders", { id: o.id }); return true; }, "Order deleted; restore it from Admin → Recycle bin within 30 days").then(ok => { if (ok) nav("/orders"); }) })}><Trash2 className="h-4 w-4" />Delete</Button>}
-    </PageHeader>
+    </OrderHeader>
 
-    {/* always on top: where the order stands, its key figures and what needs doing */}
+    {/* the steps per track, then the order lines; the tabs below */}
     <div className="space-y-6">
-      <div className="space-y-3"><OrderApproval o={o} /><OrderRuleChecks o={o} /><OrderPath o={o} lines={lines} shipment={shipment} customer={customer} />
-        {flags.length > 0 && <div className="-mt-3 flex flex-wrap gap-2">{flags.map(f => <span key={f.rule_id ?? f.flag_text} title={f.rule_id ? `Rule: ${f.rule_name}` : f.rule_name} className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-sm font-medium text-amber-800"><Flag className="h-3.5 w-3.5" />{f.flag_text}</span>)}</div>}</div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <Stat label="Total to receive" value={money(o.total_receivable, cur)} hint={[Number(o.vat_amount) ? `incl. VAT ${money(o.vat_amount, cur)}` : null, Number(o.adjustments) ? `incl. corrections ${money(o.adjustments, cur)}` : null].filter(Boolean).join(" · ") || `${o.line_count} line${o.line_count === 1 ? "" : "s"}`} />
-      <Stat label="Received" value={money(o.paid, cur)} hint={Number(o.written_off) ? `written off ${money(o.written_off, cur)}` : o.last_payment_date ? `last on ${date(o.last_payment_date)}` : "nothing yet"} />
-      <Stat label="Outstanding" value={money(o.outstanding, cur)} tone={late ? "bad" : Number(o.outstanding) > 0.01 ? "warn" : "good"}
-        hint={late ? `${money(o.overdue_amount, cur)} overdue, ${o.days_late} days` : o.reminder_due ? "EXW reminder due" : Number(o.outstanding) > 0.01 ? (o.balance_due_date || o.deposit_due_date ? `due ${date(Number(o.deposit_outstanding) > 0.01 && o.deposit_due_date ? o.deposit_due_date : o.balance_due_date)}` : "no due date set") : "fully paid"} />
-      {costs && <Stat label="Margin" value={money(o.margin, cur)} tone={Number(o.cost_missing_lines) > 0 ? "warn" : undefined}
-        hint={Number(o.cost_missing_lines) > 0 ? `incomplete: ${o.cost_missing_lines} line(s) without cost price` : marginPct(o.margin_pct, 0)} />}
-      </div>
-      {mine.length > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-5 py-4">
-      <div className="mb-2 flex items-center text-sm font-semibold text-amber-900"><AlertTriangle className="mr-1.5 h-4 w-4" />Next actions</div>
-      <ul className="space-y-1.5 text-sm text-amber-950">{mine.map((a, i) => <li key={i} className="flex items-center gap-2"><SeverityPill s={a.severity} />{a.message}
-        {a.code === "stock_sale_without_po" && !locked && <Link to={`${base}/purchase-order`} className="ml-1 font-medium text-indigo-600 hover:underline">Create PO</Link>}
-        {a.code === "transport_cost_missing" && <Link to={`/costs/new?order=${o.id}&kind=freight&back=${encodeURIComponent(base)}`} className="ml-1 font-medium text-indigo-600 hover:underline">Add transport cost</Link>}
-        {a.code === "early_discount_to_book" && <button type="button" onClick={bookDiscount} className="ml-1 font-medium text-indigo-600 hover:underline">Book discount</button>}
-        {a.code === "document_missing" && <button type="button" onClick={() => setTab("documents")} className="ml-1 font-medium text-indigo-600 hover:underline">Upload</button>}</li>)}</ul></div>}
+      <OrderSteps o={o} shipment={shipment} lines={lines} />
+      {blocks.lines!.node}
     </div>
 
     <OrderTabs tab={tab} setTab={setTab} counts={{ documents: docCount.total ? `${docCount.done}/${docCount.total}` : undefined, notes: openTasks ? String(openTasks) : undefined }}
-      dots={{ payments: late, documents: docCount.late }} />
+      dots={{ money: late, documents: docCount.late }} />
     <TabBlocks key={tab} page={`order.${tab}`} blocks={TABS[tab].map(id => blocks[id]).filter(Boolean)} />
     <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} danger title={confirm?.title ?? ""} body={confirm?.body} confirmLabel={confirm?.label} onConfirm={() => confirm?.go()} />
   </>;
