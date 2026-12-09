@@ -21,8 +21,15 @@ const MAX_MB = 50;
 const safeName = (n: string) => n.normalize("NFKD").replace(/[^\w.\-]+/g, "_").slice(-120);
 type Entity = "sales_orders" | "purchase_orders" | "customers" | "suppliers" | "shipments";
 
+/** where a new file for a slot goes: the shipment or the (only) PO when the slot lives there, otherwise the order */
+export function slotTarget(slotCode: string, stored_on: string, o: any, shipment: any, lines: any[]): { entity: Entity; id: string; slot: string } {
+  const poIds = [...new Set(lines.map(l => l.purchase_order_id).filter(Boolean))] as string[];
+  return stored_on === "shipment" && shipment ? { entity: "shipments", id: shipment.id, slot: slotCode }
+    : stored_on === "purchase_order" && poIds.length === 1 ? { entity: "purchase_orders", id: poIds[0], slot: slotCode } : { entity: "sales_orders", id: o.id, slot: slotCode };
+}
+
 /** upload, open and remove, shared by the list and the slots */
-function useFiles() {
+export function useFiles() {
   const { db, refresh } = useApp(); const [busy, setBusy] = useState(false);
   const upload = async (files: FileList | File[] | null, to: { entity: Entity; id: string; slot: string; label: string }) => {
     const list = Array.from(files ?? []); if (!list.length) return;
@@ -121,10 +128,7 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
   const base = orderPath(o);
   const all = [...onOrder.map(a => ({ ...a, where: "" })), ...onShip.map(a => ({ ...a, where: "on the shipment" })), ...onPos.map(a => ({ ...a, where: "on the PO" }))];
   const loose = onOrder.filter(a => !a.slot);
-  // where a new file goes: the shipment or the (only) PO when the slot lives there, otherwise the order
-  const target = (s: any): { entity: Entity; id: string } =>
-    s.stored_on === "shipment" && shipment ? { entity: "shipments", id: shipment.id }
-    : s.stored_on === "purchase_order" && poIds.length === 1 ? { entity: "purchase_orders", id: poIds[0] } : { entity: "sales_orders", id: o.id };
+  const target = (s: any) => slotTarget(s.code, s.stored_on, o, shipment, lines);
 
   const card = (s: any): ReactNode => {
     const files = all.filter(a => a.slot === s.code);
