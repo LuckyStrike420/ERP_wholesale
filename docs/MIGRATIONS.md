@@ -48,7 +48,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0042_lock_function_access.sql` | `0042_lock_function_access` | ja (9 dec 2026) |
 | `0043_stored_line_figures.sql` | `0043_stored_line_figures` | ja (9 dec 2026) |
 | `0044_figures_drift_log.sql` | `0044_figures_drift_log` | ja (9 dec 2026) |
-| `0045_approvals_off.sql` | `0045_approvals_off` | **nee** (klaar, nog toepassen) |
+| `0045_approvals_off.sql` | `0045_approvals_off` | ja (9 dec 2026; policy Low margin, id cff6e0d7-f11f-4de9-bcec-b243ff72ec2c, stond al uit) |
 
 ## Regels
 
