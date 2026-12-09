@@ -45,6 +45,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0039_deposit_prepayment.sql` | `0039_deposit_prepayment_trigger` + `0039_deposit_prepayment_attention` (in twee delen toegepast) | ja (23 nov 2026) |
 | `0040_commissions.sql` | `0040_commissions` + `0040_commissions_attention` (in twee delen toegepast) | ja (23 nov 2026) |
 | `0041_doc_slot_sets.sql` | `0041_doc_slot_sets` + `0041_doc_slot_sets_fob` (in twee delen toegepast) | ja (24 nov 2026) |
+| `0042_lock_function_access.sql` | `0042_lock_function_access` | **nee** (klaar, nog toepassen) |
 
 ## Regels
 
