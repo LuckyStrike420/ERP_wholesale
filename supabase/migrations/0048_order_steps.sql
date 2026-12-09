@@ -3,7 +3,7 @@
 -- - step_templates: the steps of each flow (fob, exw_factory, exw_stock, exw_assembly), per track (money, artwork,
 --   assembly, logistics), with who acts (us / customer / factory), how the step completes (proof + proof_ref),
 --   and its deadline (anchor + days, working or calendar days). Editable by admins.
--- - order_steps: per order only what a person (or the sync of 0048) recorded: done / skipped, assignee,
+-- - order_steps: per order only what a person (or the sync of 0049) recorded: done / skipped, assignee,
 --   moved deadline, artwork revisions, the date a step was first seen done, and evidence_after (document
 --   evidence only counts files uploaded after it, used by an artwork revision).
 -- - sales_orders.flow (null = automatic, see order_flow()), sales_orders.steps_since (deadlines before it count
@@ -12,6 +12,7 @@
 -- - v_order_steps: per non-draft order and active template of its flow, the state of the step
 --   (done / skipped / not_needed / late / open / waiting), its done date and deadline. Live from templates,
 --   order_steps and the evidence that already exists (files, payments, shipment dates, PI / PO / packing list).
+--   State follows the evidence, except components: once seen done (seen_done_at) they stay done.
 -- Roll back: drop view v_order_steps, function order_flow, tables order_steps and step_templates, the three columns,
 --            and delete doc slot printing_proof (after moving its files to another slot).
 -- =====================================================================
@@ -73,7 +74,7 @@ create table order_steps (
   primary key (sales_order_id, code)
 );
 alter table order_steps enable row level security;
--- written only through the step functions (0048, security definer); people read
+-- written only through the step functions (0049, security definer); people read
 grant select on order_steps to authenticated;
 create policy read_all on order_steps for select to authenticated using ((select app_role()) is not null);
 create trigger audit after insert or update or delete on order_steps for each row execute function trg_audit();
@@ -304,7 +305,7 @@ ev as (
           else false end as ev_not_needed,
         case when s.proof = 'components'
               and not (s.comp_lines > 0 and (s.proof_ref = 'ordered' or s.comp_unreceived = 0))
-              and coalesce(s.comp_from_stock, false) then 'from stock' end as ev_note
+              and (coalesce(s.comp_from_stock, false) or s.seen_done_at is not null) then 'from stock' end as ev_note
       ) e
 
 ),
@@ -316,6 +317,8 @@ base as (
          when e.os_skipped_reason is not null then 'skipped'
          when coalesce(e.ev_not_needed, false) then 'not_needed'  -- before the evidence: a 0 deposit is also "paid"
          when coalesce(e.ev_done, false) then 'done'
+         -- components once seen done (from stock or PO lines) stay done: the assembly later uses that stock
+         when e.proof = 'components' and e.seen_done_at is not null then 'done'
     end as settled,
     -- the start date of every anchor except 'step' (that one needs the other step, see final)
     case e.anchor

@@ -79,7 +79,7 @@ test('evidence: proofs upload (art_* or printing_proof on the PO) → proofs_in 
   // a file in another slot does not count
   assert.notEqual(y.telex_release.state, 'done');
   // evidence_after: only files after the revision count
-  await db.query(`insert into order_steps (sales_order_id, code, evidence_after) values ($1, 'proofs_in', '2026-10-15 00:00:00+00')`, [a]);
+  await db.query(`insert into order_steps (sales_order_id, code, evidence_after) values ($1, 'proofs_in', '2026-10-15 00:00:00+00') on conflict (sales_order_id, code) do update set evidence_after = excluded.evidence_after`, [a]);
   x = await steps(db, a);
   assert.equal(x.proofs_in.done_s, '2026-10-16', 'the file before the revision no longer counts');
   await db.query(`update order_steps set evidence_after = '2026-10-17 00:00:00+00' where sales_order_id = $1`, [a]);
@@ -190,12 +190,12 @@ test('deadlines: po_date 2026-10-01 → pi_sent due 2026-10-02 (wd); anchored on
   x = await steps(db, o);
   assert.equal(x.customer_balance.due_s, '2026-11-24'); assert.equal(x.customer_balance.state, 'open');
   assert.equal(x.telex_release.due_s, '2026-11-29');
-  await db.query(`insert into order_steps (sales_order_id, code, due_override) values ($1, 'customer_balance', '2026-11-05'), ($1, 'proofs_in', '2026-11-20')`, [o]);
+  await db.query(`insert into order_steps (sales_order_id, code, due_override) values ($1, 'customer_balance', '2026-11-05'), ($1, 'proofs_in', '2026-11-20') on conflict (sales_order_id, code) do update set due_override = excluded.due_override`, [o]);
   x = await steps(db, o);
   assert.equal(x.customer_balance.due_s, '2026-11-05'); assert.equal(x.customer_balance.state, 'late');
   assert.equal(x.proofs_in.due_s, '2026-11-20', 'an override gives a waiting step a deadline'); assert.equal(x.proofs_in.state, 'open');
   // a check step done by hand anchors the next one
-  await db.query(`insert into order_steps (sales_order_id, code, done_at) values ($1, 'proofs_to_customer', '2026-11-06')`, [o]);
+  await db.query(`insert into order_steps (sales_order_id, code, done_at) values ($1, 'proofs_to_customer', '2026-11-06') on conflict (sales_order_id, code) do update set done_at = excluded.done_at`, [o]);
   x = await steps(db, o);
   assert.equal(x.proofs_to_customer.state, 'done'); assert.equal(x.proofs_to_customer.done_s, '2026-11-06');
   assert.equal(x.customer_approval.due_s, '2026-11-11', 'Fri + 3 wd = Wed'); assert.equal(x.customer_approval.state, 'open');
@@ -277,18 +277,23 @@ test('assembly: linked PO line → components_ordered done; batch received for t
   assert.equal(x.components_in.state, 'done'); assert.equal(x.components_in.note, 'from stock');
   // not enough lids
   await db.query(`insert into stock_adjustments (batch_item_id, kind, quantity) select id, 'Assembly', -15 from batch_items where batch_id = $1`, [b2]);
+  // o2 was seen done from stock (sync, 0049): it stays done, also now the stock is short
   x = await steps(db, o2);
+  assert.equal(x.components_ordered.state, 'done'); assert.equal(x.components_ordered.note, 'from stock');
+  // a new order now finds too few lids
+  const o3 = await mkOrder(db, { pi: 'A3', type: 'EXW', customer: s.cust, poDate: '2026-11-09', lines: [{ product: fin, qty: 5, price: 12 }] });
+  x = await steps(db, o3);
   assert.equal(x.components_ordered.state, 'open'); assert.equal(x.components_ordered.note, null);
   assert.equal(x.components_in.state, 'waiting');
   // a note recorded by hand wins
-  await db.query(`insert into order_steps (sales_order_id, code, note) values ($1, 'components_ordered', 'Asked supplier')`, [o2]);
-  assert.equal((await steps(db, o2)).components_ordered.note, 'Asked supplier');
+  await db.query(`insert into order_steps (sales_order_id, code, note) values ($1, 'components_ordered', 'Asked supplier') on conflict (sales_order_id, code) do update set note = excluded.note`, [o3]);
+  assert.equal((await steps(db, o3)).components_ordered.note, 'Asked supplier');
 });
 
 test('flow switch keeps recorded rows: done check on pi_sent survives fob → exw_stock; codes outside the flow vanish', async () => {
   const db = await freshDb('2026-11-10'); const s = await seed(db);
   const o = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
-  await db.query(`insert into order_steps (sales_order_id, code, done_at) values ($1, 'pi_sent', '2026-10-03'), ($1, 'proofs_to_customer', '2026-10-20')`, [o]);
+  await db.query(`insert into order_steps (sales_order_id, code, done_at) values ($1, 'pi_sent', '2026-10-03'), ($1, 'proofs_to_customer', '2026-10-20') on conflict (sales_order_id, code) do update set done_at = excluded.done_at`, [o]);
   let x = await steps(db, o);
   assert.equal(x.pi_sent.done_s, '2026-10-03'); assert.equal(x.proofs_to_customer.state, 'done');
   await db.query(`update sales_orders set flow = 'exw_stock' where id = $1`, [o]);
@@ -340,7 +345,7 @@ test('deadlines past skipped or not-needed steps: count from that step\'s own de
   const k = await mkOrder(db, { pi: 'F2', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
   await db.query(`update sales_orders set pi_date = '2026-10-02' where id = $1`, [k]);
   assert.equal((await steps(db, k)).factory_deposit.state, 'waiting');
-  await db.query(`insert into order_steps (sales_order_id, code, skipped_reason) values ($1, 'customer_deposit', 'Paid in cash')`, [k]);
+  await db.query(`insert into order_steps (sales_order_id, code, skipped_reason) values ($1, 'customer_deposit', 'Paid in cash') on conflict (sales_order_id, code) do update set skipped_reason = excluded.skipped_reason`, [k]);
   x = await steps(db, k);
   assert.equal(x.customer_deposit.state, 'skipped'); assert.equal(x.customer_deposit.due_s, '2026-10-09');
   assert.equal(x.factory_deposit.due_s, '2026-10-13'); assert.equal(x.factory_deposit.state, 'late');
