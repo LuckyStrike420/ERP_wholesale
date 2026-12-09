@@ -1,62 +1,27 @@
 /**
- * Pages built from blocks you can move, hide and make full or half width (Salesforce calls this App Builder).
- * The layout is saved per user in the database (user_layouts), so it is the same on every device;
- * a copy in this browser makes the page appear at once. Without a signed-in user (local test database) only the browser copy is used.
+ * Pages built from blocks in a fixed order (layouts are no longer customisable; rows already saved in user_layouts are left alone and unused).
  *
  *   const lay = useLayout("order", BLOCK_IDS);
- *   <CustomizeButton lay={lay} />            in the page header
  *   <BlockGrid lay={lay} blocks={[{ id, title, size, node }, …]} />
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, SlidersHorizontal } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useApp } from "./store";
 import { cn } from "@/lib/utils";
 
 export type Size = "full" | "half";
 export interface Block { id: string; title: string; size?: Size; node: ReactNode | null | false }
 export interface Layout { order: string[]; hidden: string[]; size: Record<string, Size> }
 const empty: Layout = { order: [], hidden: [], size: {} };
-const KEY = (page: string) => `yp.layout.${page}`;
-const read = (page: string, legacyKey?: string): Layout => {
-  for (const k of [KEY(page), legacyKey]) { if (!k) continue; try { const x = JSON.parse(localStorage.getItem(k) ?? ""); if (Array.isArray(x.order)) return { ...empty, ...x, size: x.size ?? {} }; } catch { /* none yet */ } }
-  return empty;
-};
-
-export function useLayout(page: string, legacyKey?: string) {
-  const { db, session } = useApp();
-  const [layout, setLayout] = useState<Layout>(() => read(page, legacyKey));
-  const [editing, setEditing] = useState(false);
-  const rowId = useRef<string | null>(null);
-  // the saved layout of this user (when signed in)
-  useEffect(() => {
-    if (!session?.id) return;
-    db.select<any>("user_layouts", { eq: { page } }).then(rows => {
-      const r = rows[0]; if (!r) return;
-      rowId.current = r.id; const l = { ...empty, ...(r.layout ?? {}) };
-      setLayout(l); try { localStorage.setItem(KEY(page), JSON.stringify(l)); } catch { /* private mode */ }
-    }).catch(() => undefined);
-  }, [db, session?.id, page]);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const save = (l: Layout) => {
-    setLayout(l); try { localStorage.setItem(KEY(page), JSON.stringify(l)); } catch { /* private mode */ }
-    if (!session?.id) return;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      try {
-        if (rowId.current) await db.update("user_layouts", { id: rowId.current }, { layout: l });
-        else rowId.current = (await db.insert<any>("user_layouts", { page, layout: l })).id;
-      } catch { /* the browser copy still has it */ }
-    }, 400);
-  };
-  return { page, layout, save, editing, setEditing };
+/** Layouts are fixed: the default order, nothing hidden, nothing to edit. Saved rows in user_layouts stay in the database, unused. */
+export function useLayout(page: string, _legacyKey?: string) {
+  const save = (_l: Layout) => undefined;
+  const setEditing = (_e: boolean | ((e: boolean) => boolean)) => undefined;
+  return { page, layout: empty, save, editing: false, setEditing };
 }
 export type LayoutState = ReturnType<typeof useLayout>;
 
-export function CustomizeButton({ lay, label = "Customize layout" }: { lay: LayoutState; label?: string }) {
-  return <Button variant="outline" onClick={() => lay.setEditing(e => !e)} aria-pressed={lay.editing} title="Move, hide or resize the blocks on this page">
-    <SlidersHorizontal className="h-4 w-4" /><span className="hidden xl:inline">{label}</span></Button>;
-}
+export function CustomizeButton(_props: { lay: LayoutState; label?: string }) { return null; }
 
 /** the blocks in the user's order; a block whose node is empty (does not apply now) is skipped */
 export function BlockGrid({ lay, blocks }: { lay: LayoutState; blocks: Block[] }) {

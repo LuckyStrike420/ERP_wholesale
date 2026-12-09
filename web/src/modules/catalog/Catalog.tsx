@@ -114,7 +114,7 @@ export function Prices() {
   const prices = useRows("price_agreements").rows; const products = useRows("products").rows; const customers = useRows("customers").rows;
   const pN = Object.fromEntries(products.map(p => [p.id, p.name])); const cN = Object.fromEntries(customers.map(c => [c.id, c.name]));
   return <>
-    <PageHeader title="Price agreements" sub="An agreement applies when product, customer, type and the exact sale price match on the order date."><LinkButton to="/prices/new"><Plus />New agreement</LinkButton></PageHeader>
+    <PageHeader title="Price agreements" sub="An agreement applies when product, customer, type and the exact sale price match on the order date."/>
     <Section><DataTable rows={prices} search exportName="price-agreements" rowTo={a => pricePath(a)} empty="No price agreements yet" cols={[
       { key: "product", header: "Product", value: p => pN[p.product_id], render: p => <span className="font-semibold text-gray-900">{pN[p.product_id]}</span> },
       { key: "customer", header: "Customer", value: p => cN[p.customer_id], render: p => cN[p.customer_id] ?? <span className="text-gray-400">standard</span> },

@@ -84,7 +84,7 @@ function KpiStrip(props: WidgetProps) {
       hint={undated ? <span className="text-amber-700">{undated} of {openIn} have no due date</span> : undefined}>
       {overdue ? per(tin, "overdue_amount").map(t => <div key={t.currency}>{money(t.overdue_amount, t.currency, 0)}</div>) : <span className="text-gray-400">none</span>}</Kpi>
     {costs && <Kpi label="To pay suppliers" to="/payments/suppliers" hint={customer ? "not filtered by customer" : `${tout.reduce((a, t) => a + Number(t.items), 0)} open POs`}>{per(tout, "outstanding").map(t => <div key={t.currency}>{money(t.outstanding, t.currency, 0)}</div>)}{!tout.length && "–"}</Kpi>}
-    <Kpi label={`Revenue ${year}`} to="/reports/monthly" hint={incomplete && costs ? <span className="text-amber-700">margin incomplete: {incomplete} line(s) without cost</span>
+    <Kpi label={`Revenue ${year}`} hint={incomplete && costs ? <span className="text-amber-700">margin incomplete: {incomplete} line(s) without cost</span>
         : costs ? yearly.map(y => `${y.order_type} margin ${pct(y.margin_pct, 1)}`).join(" · ") || undefined : undefined}>
       {yearly.map(y => <div key={y.order_type}>{money(y.revenue, y.currency, 0)}</div>)}{!yearly.length && <span className="text-gray-400">–</span>}</Kpi>
   </div>;
@@ -169,7 +169,7 @@ function RevenueChart(p: WidgetProps) {
   })(), [monthlyAll, lines, year, p.customer, p.type]);   // eslint-disable-line react-hooks/exhaustive-deps
   const total = (t: string) => monthly.filter(x => x.order_type === t).reduce((a, x) => a + Number(x.revenue ?? 0), 0);
   const series = (t: string) => Array.from({ length: 12 }, (_, i) => { const r = monthly.find(x => x.month === i + 1 && x.order_type === t); return { m: i + 1, v: Number(r?.revenue ?? 0), margin: Number(r?.margin ?? 0) }; });
-  return <Card title={`Order value per month, ${year}`} action={<More to={`/reports/monthly?year=${year}`}>Details</More>}>
+  return <Card title={`Order value per month, ${year}`}>
     <div className="grid gap-6 sm:grid-cols-2 pt-1">
       {p.type !== "EXW" && <MonthBars data={series("FOB")} cur="USD" label="FOB · USD" total={total("FOB")} />}
       {p.type !== "FOB" && <MonthBars data={series("EXW")} cur="EUR" label="EXW · EUR" total={total("EXW")} />}
@@ -201,7 +201,7 @@ function CashFlow(p: WidgetProps) {
   const summary = !f ? summaryAll : [...cash.reduce((m, c) => { const k = c.direction + c.currency; const t = m.get(k) ?? { direction: c.direction, currency: c.currency, total_amount: 0, undated_items: 0, undated_amount: 0 };
     t.total_amount += Number(c.amount); if (!c.due_date) { t.undated_items++; t.undated_amount += Number(c.amount); } m.set(k, t); return m; }, new Map<string, any>()).values()];
   const next = cash.filter(c => c.due_date).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))).slice(0, 5);
-  return <Card title="Expected cash flow" action={<More to="/reports/cash-flow" />}>
+  return <Card title="Expected cash flow">
     <div className="space-y-2 pt-1">{summary.map(s => <div key={s.direction + s.currency} className="text-sm">
       <div className="flex justify-between"><span className="text-gray-600">{s.direction === "in" ? "In" : "Out"} · {s.currency}</span><span className="font-semibold tabular-nums text-gray-900">{money(s.total_amount, s.currency, 0)}</span></div>
       {Number(s.undated_items) > 0 && <div className="text-xs text-amber-700">{money(s.undated_amount, s.currency, 0)} without a due date ({s.undated_items})</div>}

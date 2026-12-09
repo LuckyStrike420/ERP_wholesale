@@ -77,7 +77,7 @@ export function OrderCosts({ o, lines, shipment }: { o: any; lines: any[]; shipm
       {row(shipment ? <>Share of the shipment <Link to={`${shipmentPath(shipment, "/edit")}?back=${encodeURIComponent(base)}`} className="text-indigo-600 hover:underline">{shipment.container_number || "costs"}</Link></> : "Share of a shipment", fromShipment,
         shipCosts.length ? `${shipCosts.length} cost(s) on the shipment` : shipment ? "none yet" : "not on a shipment")}
       {Math.abs(fromBatch) > 0.004 && row("Landed costs of stock (per piece)", fromBatch)}
-      {comm.map(c => <div key={c.agent_id}>{row(<>Commission <Link to="/commissions" className="text-indigo-600 hover:underline">{c.agent_name}</Link></>, Number(c.amount),
+      {comm.map(c => <div key={c.agent_id}>{row(<>Commission {c.agent_name}</>, Number(c.amount),
         `${Number(c.pct) * 100 % 1 ? (Number(c.pct) * 100).toFixed(1) : Number(c.pct) * 100}% of the order value${Number(c.open) <= 0.004 ? " · paid" : c.to_pay ? " · to pay" : ""}`)}</div>)}
       {Math.abs(manual) > 0.004 && row("Older cost lines", manual)}
       <div className="mt-1 flex justify-between border-t border-gray-100 pt-2 text-sm font-semibold"><span>Total extra costs</span><span className="tabular-nums">{money(landed + manual, cur)}</span></div>
