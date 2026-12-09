@@ -44,15 +44,16 @@ test('slot sets: EXW with a PO, EXW from own stock, FOB with artwork', async () 
   const db = await freshDb(); const s = await seed(db);
   const codes = async (o: string) => (await all<any>(db, `select code from v_order_doc_slots where sales_order_id = $1 order by sort, code`, [o])).map(r => r.code);
   const own = await mkOrder(db, { pi: 'E1', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
-  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'commercial_invoice', 'payment_proof', 'packing_list', 'cmr', 'pol', 'other']);
+  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'commercial_invoice', 'payment_proof', 'packing_list', 'cmr', 'pol', 'printing_proof', 'other']);  // 0047: printing proofs on every terms
   const sup = (await one<any>(db, `select id from suppliers limit 1`)).id;
   const po = (await one<any>(db, `insert into purchase_orders (po_number, supplier_id, order_type, currency, po_date) values ('P9', $1, 'EXW', 'EUR', current_date) returning id`, [sup])).id;
   await db.query(`update sales_order_lines set purchase_order_id = $2 where sales_order_id = $1`, [own, po]);
-  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'our_po', 'supplier_pi', 'commercial_invoice', 'supplier_ci', 'payment_proof', 'our_payment_proof', 'packing_list', 'cmr', 'pol', 'other']);
+  assert.deepEqual(await codes(own), ['customer_po', 'our_pi', 'our_po', 'supplier_pi', 'commercial_invoice', 'supplier_ci', 'payment_proof', 'our_payment_proof', 'packing_list', 'cmr', 'pol', 'printing_proof', 'other']);  // 0047: printing proofs on every terms
   const x = Object.fromEntries((await all<any>(db, `select code, state, category from v_order_doc_slots where sales_order_id = $1`, [own])).map(r => [r.code, r]));
   assert.equal(x.our_pi.state, 'present'); assert.equal(x.our_po.state, 'present'); assert.equal(x.cmr.category, 'logistics');
   const fob = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
   const f = await codes(fob);
   assert.ok(f.includes('our_po') && f.includes('supplier_pi') && f.includes('telex_bl') && f.includes('customer_deposit_payment') && f.includes('art_master_carton') && !f.includes('cmr'));
   assert.equal(f.filter(c => c.startsWith('art_')).length, 10);
+  assert.ok(f.includes('printing_proof'));
 });
