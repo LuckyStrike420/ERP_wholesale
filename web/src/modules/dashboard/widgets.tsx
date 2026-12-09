@@ -31,7 +31,7 @@ export interface Widget { id: string; title: string; description: string; span: 
 
 /** card frame shared by all widgets */
 export function Card({ title, action, children, className }: { title: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={cn("flex h-full flex-col rounded-xl border border-gray-200/80 bg-white shadow-sm", className)}>
+  return <section className={cn("flex h-full flex-col rounded-xl border border-gray-200/70 bg-white shadow-sm", className)}>
     <header className="flex items-center justify-between gap-2 px-5 pb-2 pt-4"><h2 className="text-sm font-semibold text-gray-900">{title}</h2>{action}</header>
     <div className="min-h-0 flex-1 px-5 pb-4">{children}</div>
   </section>;

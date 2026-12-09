@@ -1,3 +1,5 @@
+const colors = require("tailwindcss/colors")
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ["class"],
@@ -8,6 +10,21 @@ module.exports = {
   theme: {
     extend: {
       colors: {
+        rose: colors.red,
+        emerald: colors.green,
+        indigo: {
+          50: "#eef4fb",
+          100: "#dbe7f5",
+          200: "#b9cfe9",
+          300: "#8fb0d9",
+          400: "#5b88c2",
+          500: "#2f63a6",
+          600: "#1e4b85",
+          700: "#173a69",
+          800: "#12304f",
+          900: "#0f2742",
+          950: "#0a1b2e",
+        },
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
