@@ -10,3 +10,4 @@ web/public/seed.json
 web/.env
 web/dist/
 *.xlsx
+.superpowers/
