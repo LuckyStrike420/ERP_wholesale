@@ -8,6 +8,7 @@ import { RecycleBin } from "@/modules/admin/RecycleBin";
 import { ValidationRules, ValidationRuleForm } from "@/modules/admin/ValidationRules";
 import { CustomersHealthPage } from "@/modules/insights/HealthPage";
 import { Permissions } from "@/modules/admin/Permissions";
+import { isHidden } from "@/app/hidden";
 import type { ComponentType } from "react";
 import Dashboard from "@/modules/dashboard/Dashboard";
 import OrdersList from "@/modules/orders/OrdersList";
@@ -39,7 +40,7 @@ import { CommissionAgreementForm, Commissions } from "@/modules/sales/Commission
 export interface Route { path: string; section: string; page: ComponentType }
 const r = (path: string, section: string, page: ComponentType): Route => ({ path, section, page });
 
-export const ROUTES: Route[] = [
+const ALL_ROUTES: Route[] = [
   r("/", "dashboard", Dashboard),
   r("/orders", "orders", OrdersList), r("/orders/new", "orders", OrderComposer),
   r("/orders/:ref", "orders", OrderDetail), r("/orders/:ref/edit", "orders", OrderEdit),
@@ -80,3 +81,5 @@ export const ROUTES: Route[] = [
   r("/admin/payment-terms", "admin", PaymentTerms), r("/admin/payment-terms/new", "admin", PaymentTermForm), r("/admin/payment-terms/:id", "admin", PaymentTermForm), r("/admin/rates", "admin", Rates), r("/admin/rates/new", "admin", RateNew),
   r("/admin/users", "admin", Users), r("/admin/users/:id", "admin", UserForm), r("/admin/audit", "admin", Audit), r("/admin/import", "admin", Import),
 ];
+
+export const ROUTES: Route[] = ALL_ROUTES.filter(r => !isHidden(r.path));

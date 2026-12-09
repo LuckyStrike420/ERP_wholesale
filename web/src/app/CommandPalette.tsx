@@ -8,6 +8,7 @@ import { Command } from "cmdk";
 import { ArrowRight, BarChart3, History, Star, Boxes, CheckSquare, ClipboardList, Factory, FileText, LayoutDashboard, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Tags, Users } from "lucide-react";
 import { useRows } from "./store";
 import { useNav } from "./router";
+import { isHidden } from "./hidden";
 import { customerPath, orderPath, poPath, productPath, supplierPath } from "./paths";
 import { money, STATUS_LABEL } from "./format";
 import { taskPath } from "@/modules/tasks/Tasks";
@@ -20,13 +21,14 @@ let openPalette: (() => void) | null = null;
 /** open the palette from a button (the sidebar search field) */
 export const showCommandPalette = () => openPalette?.();
 
-const PAGES: [string, string, ComponentType<{ className?: string }>, string?][] = [
+const ALL_PAGES: [string, string, ComponentType<{ className?: string }>, string?][] = [
   ["Overview", "/", LayoutDashboard, "dashboard home"], ["Payments to receive", "/payments", Receipt, "overdue late open"], ["Payments to suppliers", "/payments/suppliers", Receipt, "pay"],
   ["Payment ledger", "/payments/ledger", Receipt], ["Tasks", "/tasks", CheckSquare, "reminders to-do"], ["Orders", "/orders", ShoppingCart, "list"], ["Orders board", "/orders?view=board", ShoppingCart, "kanban status"],
   ["Customers", "/customers", Users], ["Price agreements", "/prices", Tags], ["Purchase orders", "/purchasing", ClipboardList, "po"], ["Suppliers", "/suppliers", Factory],
   ["Shipping", "/shipping", Ship, "containers eta etd"], ["NL stock", "/stock", Boxes, "batches"], ["Products", "/products", Package], ["Reports", "/reports", BarChart3],
   ["Payment terms", "/admin/payment-terms", Settings, "deposit balance admin"], ["Settings", "/admin", Settings, "admin company"], ["Users", "/admin/users", Settings, "admin roles"],
 ];
+const PAGES = ALL_PAGES.filter(([, to]) => !isHidden(to));
 const ACTIONS: [string, string, string?][] = [
   ["New order", "/orders/new", "create pi"], ["New task", "/tasks/new", "reminder"], ["New customer", "/customers/new"], ["New purchase order", "/purchasing/new", "po"],
   ["New supplier", "/suppliers/new"], ["New product", "/products/new"], ["New payment term", "/admin/payment-terms/new"],
