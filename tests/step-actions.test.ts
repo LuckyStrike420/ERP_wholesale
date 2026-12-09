@@ -226,6 +226,38 @@ test('status moves forward: customer deposit paid on a pi_sent order → deposit
   assert.equal(await status(db, o), 'shipped');
 });
 
+test('a manual status step back sticks on later saves; a newly completed moves_status step moves it on again', async () => {
+  const db = await freshDb('2026-11-10'); const s = await seed(db);
+  const p = await mkPO(db, 'P1', s.sup, 'FOB');
+  await db.query(`update purchase_orders set deposit_pct = 0.3 where id = $1`, [p]);
+  const o = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12, po: p }] });
+  await db.query(`select register_customer_payment($1, '2026-10-08', 36)`, [o]);
+  assert.equal(await status(db, o), 'deposit_received');
+  // (a) back by hand, one step at a time, to pi_sent; later saves leave it there
+  await db.query(`update sales_orders set status = 'po_received' where id = $1`, [o]);
+  assert.equal(await status(db, o), 'po_received');
+  await db.query(`update sales_orders set status = 'pi_sent' where id = $1`, [o]);
+  assert.equal(await status(db, o), 'pi_sent');
+  await db.query(`update sales_orders set notes = 'checked' where id = $1`, [o]);
+  assert.equal(await status(db, o), 'pi_sent', 'another save on the order');
+  await db.query(`select register_customer_payment($1, '2026-10-20', 20)`, [o]);
+  assert.equal(await status(db, o), 'pi_sent', 'a later payment on an already covered deposit');
+  assert.equal((await steps(db, o)).customer_deposit.state, 'done');
+  // (b) a later moves_status step completes: factory deposit paid → in_production
+  const payable = Number((await one<any>(db, `select payable from v_purchase_orders where id = $1`, [p])).payable);
+  await db.query(`select register_supplier_payment($1, '2026-10-12', $2)`, [p, Math.round(payable * 30) / 100]);
+  assert.equal(await status(db, o), 'in_production');
+  // the same for an EXW order moved back after its deposit (allocation trigger, no customer_deposit step)
+  const e = await mkOrder(db, { pi: 'S1', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  await db.query(`select register_customer_payment($1, '2026-10-08', 60)`, [e]);
+  assert.equal(await status(db, e), 'pi_sent', 'EXW deposit 100%: not covered yet');
+  await db.query(`select register_customer_payment($1, '2026-10-09', 60)`, [e]);
+  assert.equal(await status(db, e), 'deposit_received', 'the payment that covers it moves it');
+  await db.query(`update sales_orders set status = 'po_received' where id = $1`, [e]);
+  await db.query(`update sales_order_lines set notes = 'x' where sales_order_id = $1`, [e]);
+  assert.equal(await status(db, e), 'po_received');
+});
+
 test('a validation rule that blocks deposit_received does not make register_customer_payment fail; status stays pi_sent', async () => {
   const db = await freshDb('2026-11-10'); const s = await seed(db);
   const o = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
@@ -242,8 +274,11 @@ test('a validation rule that blocks deposit_received does not make register_cust
   await db.query(`update shipments set eta = '2026-12-01' where id = $1`, [sh]);
   assert.equal(await status(db, o), 'in_production');
   assert.equal((await steps(db, o)).etd_eta_known.state, 'done');
-  // once the rule is met, the next save moves it
+  // the blocked move is not retried on later saves (only a step that newly completes moves the status);
+  // once the rule is met, the user moves it with the status picker
   await db.query(`update shipments set bl_number = 'BL1' where id = $1`, [sh]);
+  assert.equal(await status(db, o), 'in_production');
+  await db.query(`update sales_orders set status = 'shipped' where id = $1`, [o]);
   assert.equal(await status(db, o), 'shipped');
   // a manual status change that breaks a rule still fails as before
   const o2 = await mkOrder(db, { pi: 'F2', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });

@@ -8,12 +8,14 @@
 --   deferred trigger syncs each marked order once (the same pattern as figures_dirty in 0043):
 --   - seen_done_at = app_today() the first time a step is seen done, cleared again when it is no longer done
 --     (state follows the evidence; the first-seen date only supplies the date where the evidence has none);
---   - the order moves forward to the furthest done_by of its done moves_status steps. Never backwards, never from
---     draft, completed or cancelled. A validation rule that blocks the move leaves the status where it is; the
---     save itself never fails because of it.
+--   - the order moves forward to the furthest done_by of the moves_status steps that became done in this sync
+--     (seen_done_at newly set). Never backwards, never from draft, completed or cancelled. Steps that were already
+--     done do not move it again, so a manual step back with the status picker sticks until a new step completes.
+--     A validation rule that blocks the move leaves the status where it is; the save itself never fails because of it.
 --   - app.no_step_sync = on (per session / transaction) switches the marking off, e.g. for imports.
--- - trg_allocation_status (0002) moves to deposit_received the same safe way: a blocking rule no longer makes the
---   payment fail.
+-- - trg_allocation_status (0002) moves to deposit_received the same safe way, and only for the allocation that
+--   covers the deposit (not for later payments): a blocking rule no longer makes the payment fail, and a manual
+--   step back sticks.
 -- Roll back: drop the triggers steps_dirty on the 13 tables, table steps_dirty and the functions of this file;
 --            re-apply trg_allocation_status from 0002.
 -- =====================================================================
@@ -49,15 +51,18 @@ begin
   return true;
 end $$;
 
--- 0002's "deposit covered -> deposit received", now through the safe move
+-- 0002's "deposit covered -> deposit received", now through the safe move, and only when this allocation is the one
+-- that covers the deposit (it was not covered without it). A later payment does not undo a manual step back.
 create or replace function trg_allocation_status() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare v record;
+declare v record; tol numeric := setting_num('payment_tolerance');
+        delta numeric := new.amount - case when tg_op = 'UPDATE' then old.amount else 0 end;
 begin
   if new.sales_order_id is null then return new; end if;
-  select status, deposit_due, deposit_outstanding into v from v_orders where id = new.sales_order_id;
+  select status, deposit_due, deposit_outstanding, paid into v from v_orders where id = new.sales_order_id;
   if v.status in ('pi_sent','po_received') and v.deposit_due > 0
-     and v.deposit_outstanding <= setting_num('payment_tolerance') then
+     and v.deposit_outstanding <= tol
+     and v.deposit_due - least(v.paid - delta, v.deposit_due) > tol then
     perform steps_move_status(new.sales_order_id, 'deposit_received');
   end if;
   return new;
@@ -80,16 +85,18 @@ begin
     select p_order, v.code, app_today() from v where v.state = 'done'
     on conflict (sales_order_id, code) do update set seen_done_at = excluded.seen_done_at, updated_at = now()
       where order_steps.seen_done_at is null
-    returning 1),
+    returning order_steps.code),
   gone as (
     update order_steps os set seen_done_at = null, updated_at = now()
       from v
      where os.sales_order_id = p_order and os.code = v.code and v.state <> 'done' and os.seen_done_at is not null
     returning 1)
+  -- only steps that became done in this sync move the status (a manual step back sticks)
   select (select t.done_by
-            from v join step_templates t on t.flow = v.flow and t.code = v.code
+            from seen join v on v.code = seen.code
+            join step_templates t on t.flow = v.flow and t.code = v.code
             join order_statuses r on r.code = t.done_by
-           where v.state = 'done' and t.moves_status
+           where t.moves_status
            order by r.rank desc limit 1)
     into tgt;
   if tgt is not null then
