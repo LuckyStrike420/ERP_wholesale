@@ -246,3 +246,16 @@ test("apply: questions without a customer and run errors become tasks, errors on
   const res2 = await applyPlan(buildPlan(readOrderFolders(root), s, empty(), cfg, root, "2026-12-10"), old.api, s, empty(), { ...cfg, assignee: "u" }, { today: "2026-12-10" });
   assert.deepEqual(res2.unlinked.map(u => u.customer), ["Sigma TV"]);
 });
+
+test("apply: a new order that could not be created is asked only once", async () => {
+  const { root } = fixture();
+  const s = snap(), state = empty();
+  const mk = () => buildPlan(readOrderFolders(root), s, state, cfg, root, "2026-12-10");
+  const first = fakeApi();
+  await applyPlan(mk(), first.api, s, state, { ...cfg, assignee: "u" }, { today: "2026-12-10" });
+  const asked = (c: typeof first.calls) => c.filter(x => x.table === "tasks").some(x => /Nieuwe order PI 26193/.test(x.row.details));
+  assert.ok(asked(first.calls));
+  const second = fakeApi();
+  await applyPlan(mk(), second.api, s, state, { ...cfg, assignee: "u" }, { today: "2026-12-11" });
+  assert.ok(!asked(second.calls));
+});

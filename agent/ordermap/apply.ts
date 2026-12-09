@@ -52,13 +52,18 @@ export async function applyPlan(plan: Plan, api: Api, snap: Snapshot & { product
         if (!dry) state.customers![i.customer] = i.customer_id!;
       } catch (e) { res.problems.push(`klant ${nc.name}: ${(e as Error).message}`); }
     }
-    if (i.decision !== "create") { ask(i, { text: `Nieuwe order PI ${i.pi}: ${(i.reason ?? "de PO kon niet worden gelezen").replace(/[.\s]+$/, "")}. Maak de order zelf aan of geef aan wat er mist.` }); continue; }
+    // a new order is asked once; the agent asks again only after it was created or the folder changed its PI
+    const orderKey = `order:${i.pi}`;
+    if (i.decision !== "create") {
+      if (!state.asked[orderKey]) ask(i, { text: `Nieuwe order PI ${i.pi}: ${(i.reason ?? "de PO kon niet worden gelezen").replace(/[.\s]+$/, "")}. Maak de order zelf aan of geef aan wat er mist.`, key: orderKey });
+      continue;
+    }
     const lines = i.lines ?? [];
     const bad = !i.customer_id ? "geen klant gekozen" : !i.term ? "EXW of FOB onbekend" : !lines.length ? "geen orderregels"
       : lines.some(l => !l.product_id || !(l.quantity > 0) || !(l.unit_price >= 0) || (productIds && !productIds.has(l.product_id))) ? "een orderregel is onvolledig" : null;
-    if (bad) { ask(i, { text: `Nieuwe order PI ${i.pi} niet aangemaakt: ${bad}.` }); continue; }
+    if (bad) { if (!state.asked[orderKey]) ask(i, { text: `Nieuwe order PI ${i.pi} niet aangemaakt: ${bad}.`, key: orderKey }); continue; }
     const row = { pi_number: i.pi, order_type: i.term, incoterm: i.term, customer_id: i.customer_id, customer_po: i.po, po_date: i.po_date ?? null, status: "draft",
-      notes: `Concept aangemaakt door de agent uit map "${path.basename(i.folder)}" op ${opts.today}. Controleer de regels en zet daarna de status verder.` };
+      notes: `Concept aangemaakt door de agent uit map "${path.basename(i.folder)}" op ${opts.today}. Controleer de regels en zet daarna de status verder.${i.review_note ? ` Let op: ${i.review_note}` : ""}` };
     try {
       const id = dry ? `dry-${i.pi}` : (await api.insert<{ id: string }>("sales_orders", row))[0].id;
       if (!dry) await api.insert("sales_order_lines", lines.map((l, n) => ({ sales_order_id: id, line_no: n + 1, product_id: l.product_id, quantity: l.quantity, unit_price: l.unit_price, notes: l.note ?? null })));

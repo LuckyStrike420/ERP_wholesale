@@ -23,7 +23,7 @@ export interface NewCustomer { name: string; street?: string; postal_code?: stri
 export type Item =
   | { kind: "create_order"; folder: string; customer: string; pi: string; po: string | null; term: "EXW" | "FOB" | null;
       customer_id: string | null; customer_candidates: string[]; read_files: string[];
-      decision: "pending" | "create" | "ask"; reason?: string; po_date?: string | null; lines?: Line[]; new_customer?: NewCustomer | null }
+      decision: "pending" | "create" | "ask"; reason?: string; po_date?: string | null; lines?: Line[]; new_customer?: NewCustomer | null; review_note?: string }
   | { kind: "upload"; folder: string; customer: string; file: string; name: string; size: number; mtimeMs: number;
       pi: string; slot: string; why: string; conf: Confidence | "read"; ourPo?: string; check?: boolean }
   | { kind: "read"; folder: string; customer: string; file: string; name: string; size: number; mtimeMs: number;
