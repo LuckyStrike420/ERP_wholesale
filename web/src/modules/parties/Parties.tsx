@@ -12,7 +12,7 @@ import { date, money, pct, termText } from "@/app/format";
 import { TasksSection, newTaskPath } from "@/modules/tasks/Tasks";
 import { DocumentsSection } from "@/modules/documents/Documents";
 import { ContactsSection, NotesSection } from "./Contacts";
-import { FavoriteStar, useRecord } from "@/app/Favorites";
+import { useRecord } from "@/app/Favorites";
 import { BlockGrid, CustomizeButton, useLayout } from "@/app/Layout";
 import { findSimilar } from "@/app/duplicates";
 import type { ReactNode } from "react";
@@ -62,7 +62,7 @@ export function CustomerDetail() {
   const last = orders.find(o => o.status !== "cancelled");
   const lastPay = orders.map(o => o.last_payment_date).filter(Boolean).sort().pop();
   return <>
-    <PageHeader back={{ to: "/customers", label: "Customers" }} title={<span className="flex items-center gap-2">{c.name}{rec && <FavoriteStar r={rec} />}</span>} sub={[c.country, c.contact_name, c.email].filter(Boolean).join(" · ") || undefined}>
+    <PageHeader back={{ to: "/customers", label: "Customers" }} title={<span className="flex items-center gap-2">{c.name}</span>} sub={[c.country, c.contact_name, c.email].filter(Boolean).join(" · ") || undefined}>
       <LinkButton to={`/orders/new`} variant="outline"><Plus />New order</LinkButton>
       <LinkButton to={customerPath(c, "/edit")} variant="outline"><Pencil />Edit</LinkButton><CustomizeButton lay={lay} /></PageHeader>
     <BlockGrid lay={lay} blocks={[
@@ -162,7 +162,7 @@ export function SupplierDetail() {
   useRecord(rec);
   if (!s) return loading ? <Loading /> : <NotFound what="Supplier" back={{ to: "/suppliers", label: "All suppliers" }} />;
   return <>
-    <PageHeader back={{ to: "/suppliers", label: "Suppliers" }} title={<span className="flex items-center gap-2">{s.name}{rec && <FavoriteStar r={rec} />}</span>} sub={[s.country, s.contact_name, s.email].filter(Boolean).join(" · ") || undefined}>
+    <PageHeader back={{ to: "/suppliers", label: "Suppliers" }} title={<span className="flex items-center gap-2">{s.name}</span>} sub={[s.country, s.contact_name, s.email].filter(Boolean).join(" · ") || undefined}>
       <LinkButton to={supplierPath(s, "/edit")} variant="outline"><Pencil />Edit</LinkButton></PageHeader>
     <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
       {[s.eur, s.usd].filter(Boolean).map(x => <Stat key={x.currency} label={`Still to pay ${x.currency}`} value={money(x.outstanding, x.currency)} tone={Number(x.overdue) > 0 ? "bad" : undefined} />)}

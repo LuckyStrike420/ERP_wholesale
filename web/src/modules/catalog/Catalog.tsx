@@ -10,7 +10,7 @@ import { useParams } from "@/app/router";
 import { byShort, bySlug, pricePath, productPath } from "@/app/paths";
 import { DataTable, FormPage, LinkButton, Loading, NotFound, PageHeader, Pill, Section, type Field } from "@/app/ui";
 import { date, money, pct, qty, today } from "@/app/format";
-import { FavoriteStar, useRecord } from "@/app/Favorites";
+import { useRecord } from "@/app/Favorites";
 import { findSimilar } from "@/app/duplicates";
 import { similarWarning } from "@/modules/parties/Parties";
 import { RecipeSection } from "@/modules/stock/Assembly";
@@ -73,7 +73,7 @@ export function ProductForm() {
     { name: "carton_height_cm", label: "Carton height (cm)", type: "number", span: 1, section: "Packing" }, { name: "units_20ft", label: "Pieces 20ft", type: "number", span: 1, section: "Packing" },
     { name: "units_40ft", label: "Pieces 40ft", type: "number", span: 1, section: "Packing" }, { name: "units_40hc", label: "Pieces 40HC", type: "number", span: 1, section: "Packing" },
     { name: "notes", label: "Note", type: "textarea", section: "Note" }];
-  return <FormPage title={row ? <span className="flex items-center gap-2">{row.name}{rec && <FavoriteStar r={rec} />}</span> : "New product"} back={{ to: "/products", label: "Products" }} fields={fields}
+  return <FormPage title={row ? <span className="flex items-center gap-2">{row.name}</span> : "New product"} back={{ to: "/products", label: "Products" }} fields={fields}
     sub={row ? "A changed cost rule is saved as a new version from the chosen date; the old version stays. Orders with a supplier invoice or a completed status keep their final cost." : undefined}
     aside={row ? <RecipeSection product={row} /> : undefined}
     initial={row ? { ...row, ...Object.fromEntries(TYPES.flatMap(t => { const x = row[t.toLowerCase()]; const k = t.toLowerCase(); return [[`${k}_basis`, x?.cost_basis], [`${k}_share`, x?.share_above_basis], [`${k}_royalty`, x?.royalty_per_unit]]; })) } : { unit: "pcs" }}
