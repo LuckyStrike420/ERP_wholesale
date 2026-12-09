@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Command } from "cmdk";
-import { ArrowRight, BarChart3, History, Star, Boxes, CheckSquare, ClipboardList, Factory, FileText, LayoutDashboard, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Tags, Users } from "lucide-react";
+import { ArrowRight, BarChart3, History, Star, Boxes, CheckSquare, ClipboardList, Factory, FileText, LayoutDashboard, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Sun, Tags, Users } from "lucide-react";
 import { useRows } from "./store";
 import { useNav } from "./router";
 import { isHidden } from "./hidden";
@@ -22,7 +22,7 @@ let openPalette: (() => void) | null = null;
 export const showCommandPalette = () => openPalette?.();
 
 const ALL_PAGES: [string, string, ComponentType<{ className?: string }>, string?][] = [
-  ["Overview", "/", LayoutDashboard, "dashboard home"], ["Payments to receive", "/payments", Receipt, "overdue late open"], ["Payments to suppliers", "/payments/suppliers", Receipt, "pay"],
+  ["Today", "/", Sun, "home start late due"], ["Overview (figures)", "/overview", LayoutDashboard, "dashboard"], ["Payments to receive", "/payments", Receipt, "overdue late open"], ["Payments to suppliers", "/payments/suppliers", Receipt, "pay"],
   ["Payment ledger", "/payments/ledger", Receipt], ["Tasks", "/tasks", CheckSquare, "reminders to-do"], ["Orders", "/orders", ShoppingCart, "list"], ["Orders board", "/orders?view=board", ShoppingCart, "kanban status"],
   ["Customers", "/customers", Users], ["Price agreements", "/prices", Tags], ["Purchase orders", "/purchasing", ClipboardList, "po"], ["Suppliers", "/suppliers", Factory],
   ["Shipping", "/shipping", Ship, "containers eta etd"], ["NL stock", "/stock", Boxes, "batches"], ["Products", "/products", Package], ["Reports", "/reports", BarChart3],

@@ -25,7 +25,7 @@ export default function Dashboard() {
   const year = Number(q.get("year") ?? thisYear);
   const customer = q.get("customer"), type = q.get("type");
   const customers = useRows("customers", { order: [["name", "asc"]] }).rows;
-  const setQ = (k: string, v: string | null) => { const n = new URLSearchParams(q); if (v) n.set(k, v); else n.delete(k); const s = n.toString(); nav(s ? `/?${s}` : "/", { replace: true }); };
+  const setQ = (k: string, v: string | null) => { const n = new URLSearchParams(q); if (v) n.set(k, v); else n.delete(k); const s = n.toString(); nav(s ? `/overview?${s}` : "/overview", { replace: true }); };
   const hour = new Date().getHours();
 
   return <>
@@ -47,7 +47,7 @@ export default function Dashboard() {
     {(customer || type) && <div className="mb-4 flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-sm text-indigo-900">
       Filtered on {[customer && <b key="c">{customers.find(c => c.id === customer)?.name ?? "a customer"}</b>, type && <b key="t">{type}</b>].filter(Boolean).reduce<ReactNode[]>((a, x, i) => i ? [...a, " and ", x] : [x], [])}.
       <span className="text-indigo-700/80">Widgets that cannot be filtered say so.</span>
-      <button type="button" onClick={() => { const n = new URLSearchParams(q); n.delete("customer"); n.delete("type"); const s = n.toString(); nav(s ? `/?${s}` : "/", { replace: true }); }}
+      <button type="button" onClick={() => { const n = new URLSearchParams(q); n.delete("customer"); n.delete("type"); const s = n.toString(); nav(s ? `/overview?${s}` : "/overview", { replace: true }); }}
         className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline"><X className="h-3.5 w-3.5" />Clear filter</button></div>}
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-6">
       {WIDGETS.map(w => <div key={w.id} className={cn("min-w-0", SPAN[w.span])}><w.Component year={year} customer={customer} type={type} /></div>)}

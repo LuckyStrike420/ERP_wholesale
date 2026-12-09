@@ -1,6 +1,6 @@
 import { useCan } from "@/app/permissions";
 import { useEffect, useState } from "react";
-import { AlertTriangle, Boxes, CheckSquare, ClipboardList, Factory, LayoutDashboard, LogOut, Menu, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Users, X } from "lucide-react";
+import { AlertTriangle, Boxes, ClipboardList, Factory, LogOut, Menu, Package, Plus, Receipt, Search, Settings, Ship, ShoppingCart, Sun, Users, X } from "lucide-react";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { NotificationBell } from "@/app/Notifications";
 import { ErrorDialog } from "@/app/notify";
 
 const NAV: { to: string; section: string; label: string; icon: any }[] = [
-  { to: "/", section: "dashboard", label: "Overview", icon: LayoutDashboard },
+  { to: "/", section: "today", label: "Today", icon: Sun },
   { to: "/orders", section: "orders", label: "Orders", icon: ShoppingCart },
   { to: "/payments", section: "payments", label: "Payments", icon: Receipt },
   { to: "/customers", section: "customers", label: "Customers", icon: Users },
@@ -26,7 +26,6 @@ const NAV: { to: string; section: string; label: string; icon: any }[] = [
   { to: "/shipping", section: "shipping", label: "Shipping", icon: Ship },
   { to: "/stock", section: "stock", label: "NL stock", icon: Boxes },
   { to: "/products", section: "products", label: "Products", icon: Package },
-  { to: "/tasks", section: "tasks", label: "Tasks", icon: CheckSquare },
 ];
 
 function resolve(path: string) {
@@ -55,7 +54,7 @@ function Shell({ db, session, onSignOut }: { db: DataClient; session: Session; o
       return <Link key={i.to} to={i.to} aria-current={on ? "page" : undefined}
         className={cn("flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors", on ? "bg-[#1e3a5f] font-medium text-white" : "text-slate-300 hover:bg-white/5 hover:text-white")}>
         <i.icon className={cn("h-4 w-4 shrink-0", on ? "text-white" : "text-slate-400")} /><span className="flex-1">{i.label}</span>
-        {i.section === "tasks" && tasksLate + tasksToday > 0 && <span title={`${tasksLate} overdue, ${tasksToday} due today`} className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular-nums text-white", tasksLate ? "bg-[#dc2626]" : "bg-[#f59e0b]")}>{tasksLate + tasksToday}</span>}
+        {i.section === "today" && tasksLate + tasksToday > 0 && <span title={`${tasksLate} overdue, ${tasksToday} due today`} className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular-nums text-white", tasksLate ? "bg-[#dc2626]" : "bg-[#f59e0b]")}>{tasksLate + tasksToday}</span>}
         {i.section === "payments" && badge > 0 && <span title={`${overdue} overdue, ${reminders} EXW reminder(s)`} className="rounded-full bg-[#dc2626] px-1.5 text-[11px] font-semibold tabular-nums text-white">{badge}</span>}
       </Link>; })}
     <div className="mt-5"><SidebarRecords /></div>

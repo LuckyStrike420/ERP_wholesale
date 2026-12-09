@@ -10,6 +10,7 @@ import { CustomersHealthPage } from "@/modules/insights/HealthPage";
 import { Permissions } from "@/modules/admin/Permissions";
 import { isHidden } from "@/app/hidden";
 import type { ComponentType } from "react";
+import Today from "@/modules/steps/Today";
 import Dashboard from "@/modules/dashboard/Dashboard";
 import OrdersList from "@/modules/orders/OrdersList";
 import OrderDetail from "@/modules/orders/OrderDetail";
@@ -42,7 +43,7 @@ export interface Route { path: string; section: string; page: ComponentType }
 const r = (path: string, section: string, page: ComponentType): Route => ({ path, section, page });
 
 const ALL_ROUTES: Route[] = [
-  r("/", "dashboard", Dashboard),
+  r("/", "today", Today), r("/overview", "today", Dashboard),
   r("/orders", "orders", OrdersList), r("/orders/new", "orders", OrderComposer),
   r("/orders/:ref", "orders", OrderDetail), r("/orders/:ref/edit", "orders", OrderEdit),
   r("/orders/:ref/lines/:line", "orders", OrderLine), r("/orders/:ref/lines/:line/cost", "orders", LineCost),
