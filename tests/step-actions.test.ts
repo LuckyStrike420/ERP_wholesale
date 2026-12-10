@@ -372,3 +372,17 @@ test('access with Supabase-style default privileges: internal step helpers and s
     assert.equal(await tbl('anon', 'order_steps', p), false, `anon order_steps ${p}`);
   }
 });
+
+test('0051: full figures refresh closed to anon / authenticated with Supabase-style default privileges; saves still refresh', async () => {
+  const db = new PGlite();
+  await db.exec(`create role anon nologin; create role authenticated nologin;
+    alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;`);
+  await applyMigrations(db);
+  const fn = async (role: string, f: string) => (await one<any>(db, `select has_function_privilege($1, $2, 'execute') ok`, [role, f])).ok;
+  for (const f of ['refresh_order_figures()', 'trg_mark_dirty()', 'trg_flush_dirty()']) {
+    assert.equal(await fn('authenticated', f), false, `authenticated: ${f}`);
+    assert.equal(await fn('anon', f), false, `anon: ${f}`);
+  }
+  for (const f of ['figures_drift()', 'check_figures_drift()']) assert.equal(await fn('authenticated', f), true, f);
+});
