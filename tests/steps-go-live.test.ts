@@ -16,7 +16,7 @@ const rec = async (db: PGlite, o: string, code: string) => one<any>(db,
   `select *, seen_done_at::text as seen_s, done_at::text as done_at_s from order_steps where sales_order_id = $1 and code = $2`, [o, code]);
 const ord = (db: PGlite, o: string) => one<any>(db, `select status, steps_since::text as since from sales_orders where id = $1`, [o]);
 
-interface Live { db: PGlite; s: Seed; prod: string; pi: string; draft: string; done: string; exw: string; statuses: Record<string, string>;
+interface Live { db: PGlite; s: Seed; prod: string; pi: string; draft: string; done: string; exw: string; delivered: string; statuses: Record<string, string>;
                  tDeposit: string; tBalance: string; tCustom: string; tDoneBefore: string; tReorder: string; tManual: string; }
 
 async function liveDb(): Promise<Live> {
@@ -41,6 +41,9 @@ async function liveDb(): Promise<Live> {
   const done = await mkOrder(db, { pi: 'A3', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
   await db.query(`update sales_orders set status = 'cancelled' where id = $1`, [done]);
   const exw = await mkOrder(db, { pi: 'E1', type: 'EXW', customer: s.cust2, status: 'ready_to_ship', lines: [{ product: s.fixed, qty: 5, price: 20 }] });
+  // EXW delivered but not (fully) paid: 40 of 100
+  const delivered = await mkOrder(db, { pi: 'E2', type: 'EXW', customer: s.cust2, status: 'delivered', lines: [{ product: s.fixed, qty: 5, price: 20 }] });
+  await db.query(`select register_customer_payment($1, '2026-11-20', 40)`, [delivered]);
 
   // chase tasks: the two seeded rules, a chase rule with its own name, and the reorder rule that must stay
   const rule = async (where: string) => (await one<any>(db, `select id from automation_rules where ${where}`)).id;
@@ -66,11 +69,11 @@ async function liveDb(): Promise<Live> {
   const statuses = Object.fromEntries((await all<any>(db, `select id, status from sales_orders`)).map(r => [r.id, r.status]));
   const applied = await applyMigrations(db);
   assert.deepEqual(applied.slice(0, 2), ['0049_step_actions.sql', '0050_steps_go_live.sql']);
-  return { db, s, prod, pi, draft, done, exw, statuses, tDeposit, tBalance, tCustom, tDoneBefore, tReorder, tManual };
+  return { db, s, prod, pi, draft, done, exw, delivered, statuses, tDeposit, tBalance, tCustom, tDoneBefore, tReorder, tManual };
 }
 
-test('an in_production FOB order at go-live: pi_sent, customer_deposit assumed done; proofs steps (done_by in_production) stay open with due ≥ go-live date', async () => {
-  const { db, prod, pi, draft, done, exw } = await liveDb();
+test('an in_production FOB order at go-live: pi_sent done, unpaid customer_deposit NOT assumed; proofs steps (done_by in_production) stay open, due = go-live + days', async () => {
+  const { db, prod, pi, draft, done, exw, delivered } = await liveDb();
   assert.equal((await ord(db, prod)).since, GO_LIVE);
   assert.equal((await ord(db, pi)).since, GO_LIVE);
   assert.equal((await ord(db, exw)).since, GO_LIVE);
@@ -84,14 +87,15 @@ test('an in_production FOB order at go-live: pi_sent, customer_deposit assumed d
   assert.deepEqual([r.done_at, r.note, r.seen_s], [null, null, GO_LIVE]);
   assert.equal(x.po_to_factory.state, 'done', 'lines are on a PO');
   assert.equal((await rec(db, prod, 'po_to_factory')).note, null);
-  // done_by deposit_received < in_production and no deposit registered: assumed
-  assert.equal(x.customer_deposit.state, 'done'); assert.equal(x.customer_deposit.done_s, GO_LIVE);
-  assert.equal(x.customer_deposit.note, 'Assumed done at introduction');
-  r = await rec(db, prod, 'customer_deposit');
-  assert.deepEqual([r.done_at_s, r.seen_s, r.done_by_user], [GO_LIVE, GO_LIVE, null]);
-  // done_by in_production is not below in_production: stays open, its old deadline moved to go-live
+  // done_by deposit_received < in_production, but money from the customer is never assumed: no deposit registered
+  // = the step stays open and keeps following the payments
+  assert.notEqual(x.customer_deposit.state, 'done');
+  assert.notEqual(x.customer_deposit.note, 'Assumed done at introduction');
+  assert.equal(await rec(db, prod, 'customer_deposit'), undefined, 'customer_deposit: no row');
+  // done_by in_production is not below in_production: stays open
   assert.notEqual(x.factory_deposit.state, 'done');
-  assert.equal(x.proofs_in.state, 'open'); assert.ok(x.proofs_in.due_s >= GO_LIVE, x.proofs_in.due_s);
+  // proofs_in: anchor po_to_factory done 5 Oct (PO date), before go-live → go-live + 7 calendar days
+  assert.equal(x.proofs_in.state, 'open'); assert.equal(x.proofs_in.due_s, '2026-12-17');
   for (const c of ['proofs_to_customer', 'customer_approval', 'approval_to_factory']) {
     assert.notEqual(x[c].state, 'done', c);
     assert.ok(x[c].due_s === null || x[c].due_s >= GO_LIVE, c);
@@ -106,7 +110,8 @@ test('an in_production FOB order at go-live: pi_sent, customer_deposit assumed d
   // a pi_sent order: nothing is below pi_sent, so nothing assumed; po_to_factory's old deadline counts from go-live
   const y = await steps(db, pi);
   assert.equal(y.pi_sent.state, 'done');
-  assert.equal(y.po_to_factory.state, 'open'); assert.equal(y.po_to_factory.due_s, GO_LIVE);
+  // po_date 1 Oct is before go-live (Thu 10 Dec): + 2 working days from go-live
+  assert.equal(y.po_to_factory.state, 'open'); assert.equal(y.po_to_factory.due_s, '2026-12-14');
   assert.equal((await one<any>(db, `select count(*)::int n from order_steps where sales_order_id = $1 and done_at is not null`, [pi])).n, 0);
 
   // EXW at ready_to_ship: every step done by deposit_received / in_production assumed, the hand-over steps not
@@ -114,9 +119,18 @@ test('an in_production FOB order at go-live: pi_sent, customer_deposit assumed d
   for (const row of Object.values<any>(z)) {
     const rank = (await one<any>(db, `select st.rank from step_templates t join order_statuses st on st.code = t.done_by
                                        where t.flow = $1 and t.code = $2`, [row.flow, row.code])).rank;
-    if (rank < 50) assert.equal(row.state, 'done', `${row.code} (rank ${rank}) done`);
+    if (rank < 50 && !(row.proof === 'payment' && row.party === 'customer')) assert.equal(row.state, 'done', `${row.code} (rank ${rank}) done`);
     else assert.notEqual(row.note, 'Assumed done at introduction', row.code);
   }
+
+  // EXW delivered with 60 outstanding: customer_paid (done_by ready_to_ship < delivered) is not assumed
+  const w = await steps(db, delivered);
+  assert.equal(w.customer_paid.flow, 'exw_stock');
+  assert.notEqual(w.customer_paid.state, 'done');
+  assert.equal(await rec(db, delivered, 'customer_paid'), undefined, 'customer_paid: no row');
+  assert.equal(w.pi_sent.state, 'done');
+  assert.equal(w.pallets_ready.state, 'done', 'a non-payment step below delivered is assumed');
+  assert.equal(w.pallets_ready.note, 'Assumed done at introduction');
 
   // no step rows for draft or cancelled orders; the guards did not outlive the migration
   assert.equal((await one<any>(db, `select count(*)::int n from order_steps where sales_order_id in ($1, $2)`, [draft, done])).n, 0);

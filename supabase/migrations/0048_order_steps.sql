@@ -6,8 +6,9 @@
 -- - order_steps: per order only what a person (or the sync of 0049) recorded: done / skipped, assignee,
 --   moved deadline, artwork revisions, the date a step was first seen done, and evidence_after (document
 --   evidence only counts files uploaded after it, used by an artwork revision).
--- - sales_orders.flow (null = automatic, see order_flow()), sales_orders.steps_since (deadlines before it count
---   from it; set at go-live), purchase_order_lines.sales_order_id (a component PO line bought for one order).
+-- - sales_orders.flow (null = automatic, see order_flow()), sales_orders.steps_since (an anchor before it counts
+--   from it, so the step gets its full days from go-live, and no deadline falls before it; set at go-live),
+--   purchase_order_lines.sales_order_id (a component PO line bought for one order).
 -- - doc slot printing_proof (artwork, on the PO, all terms).
 -- - v_order_steps: per non-draft order and active template of its flow, the state of the step
 --   (done / skipped / not_needed / late / open / waiting), its done date and deadline. Live from templates,
@@ -349,7 +350,10 @@ own_due as (
       case when an.anchor_on is not null then
         greatest(case when m.working_days then add_working_days(an.anchor_on, m.days) else an.anchor_on + m.days end, m.steps_since) end) as own_due
     from mapped m
-    cross join lateral (select case when m.anchor = 'step' then (m.done_map ->> m.anchor_step)::date else m.own_anchor_on end as anchor_on) an
+    -- an anchor before steps_since counts from steps_since (go-live): the step gets its full days from there
+    -- (greatest ignores nulls, so a missing anchor stays missing: case on the raw anchor first)
+    cross join lateral (select case when m.anchor = 'step' then (m.done_map ->> m.anchor_step)::date else m.own_anchor_on end as raw_on) an0
+    cross join lateral (select case when an0.raw_on is not null then greatest(an0.raw_on, m.steps_since) end as anchor_on) an
 ),
 passed as (
   select o.*, jsonb_object_agg(o.code, case when o.settled in ('skipped','not_needed') then o.own_due end)
@@ -359,8 +363,8 @@ passed as (
 final as (
   select p.*,
     case when p.anchor = 'step' and p.due_override is null and (p.done_map ->> p.anchor_step) is null and (p.passed_map ->> p.anchor_step) is not null
-         then greatest(case when p.working_days then add_working_days((p.passed_map ->> p.anchor_step)::date, p.days)
-                            else (p.passed_map ->> p.anchor_step)::date + p.days end, p.steps_since)
+         then greatest(case when p.working_days then add_working_days(greatest((p.passed_map ->> p.anchor_step)::date, p.steps_since), p.days)
+                            else greatest((p.passed_map ->> p.anchor_step)::date, p.steps_since) + p.days end, p.steps_since)
          else p.own_due end as due_date
     from passed p
 )

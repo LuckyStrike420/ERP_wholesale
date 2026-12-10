@@ -41,7 +41,8 @@ export function StepItem({ s, compact, onUpload, files, onOpen, prev, actions }:
   const items: [string, () => void][] = [];
   if (s.proof === "check" && !["done", "skipped", "not_needed"].includes(s.state)) items.push(["Mark done", () => act.done(s.sales_order_id, s.code)]);
   if (!closed && s.state !== "done") items.push(["Skip…", () => act.skip(s.sales_order_id, s.code)]);
-  if (closed || (s.state === "done" && s.proof === "check")) items.push(["Reopen", () => act.reopen(s.sales_order_id, s.code)]);
+  // not_needed follows the evidence (e.g. a 0% deposit): there is nothing recorded to reopen
+  if (s.state === "skipped" || (s.state === "done" && s.proof === "check")) items.push(["Reopen", () => act.reopen(s.sales_order_id, s.code)]);
   items.push(["Assign to…", () => act.assign(s.sales_order_id, s.code)], ["Move deadline…", () => act.due(s.sales_order_id, s.code)]);
   if (s.code === "customer_approval") items.push(["Revision needed", () => act.revision(s.sales_order_id)]);
   return <div className={cn("flex items-center gap-2", compact ? "py-1" : "py-1.5")}>

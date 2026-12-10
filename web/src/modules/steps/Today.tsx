@@ -1,7 +1,8 @@
 /**
  * Today: the start screen. Four figures, then the orders where something of ours is late or due within 3 days,
- * what we wait for from customers and factories, and the loose tasks. Three queries: v_order_steps, v_orders, v_tasks
- * (the step dialogs fetch profiles only when "Assign to…" is opened).
+ * what we wait for from customers and factories, and the loose tasks. Four queries: v_order_steps, v_orders, v_tasks,
+ * v_attention_counts (one row, for the "Signals (N)" link to /overview; hidden at 0) (the step dialogs fetch profiles
+ * only when "Assign to…" is opened).
  * The filter (?who=mine|colleague|all) applies to Late, Due today, the order cards and "Waiting on others".
  */
 import { useMemo } from "react";
@@ -31,6 +32,8 @@ export default function Today() {
   const steps = useRows("v_order_steps", { eq: { order_open: true } }).rows;
   const orders = useRows("v_orders", { eq: { is_open: true } }).rows;
   const tasks = useRows("v_tasks", { eq: { status: "open" } }).rows;
+  const counts = useRows("v_attention_counts").rows[0];
+  const signals = Number(counts?.actionable ?? 0) + Number(counts?.info_count ?? 0);
   const actions = useStepActions();
 
   const t0 = dayKey(), t3 = dayKey(3), t7 = dayKey(7);
@@ -72,6 +75,7 @@ export default function Today() {
 
   return <>
     <PageHeader title="Today" sub={sub}>
+      {signals > 0 && <Link to="/overview" className="text-sm text-gray-600 hover:text-gray-900 hover:underline">Signals ({signals})</Link>}
       <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-gray-300 text-sm">
         {WHO.map(([w, label]) => <button key={w} type="button" aria-pressed={who === w} onClick={() => setWho(w)}
           className={cn("px-3 py-1.5 transition-colors", who === w ? "bg-[#0f2742] font-medium text-white" : "bg-white text-gray-600 hover:bg-gray-50")}>{label}</button>)}

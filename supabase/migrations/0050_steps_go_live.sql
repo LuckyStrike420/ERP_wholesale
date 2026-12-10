@@ -3,7 +3,8 @@
 -- - steps_since = app_today() for every open order that is not a draft: older deadlines count from go-live.
 -- - Assumed done: per such order, every step whose template done_by ranks strictly below the order's current
 --   status, and which is not already done by evidence (state read from v_order_steps; skipped / not_needed steps
---   are left as they are), gets done_at = app_today(), note 'Assumed done at introduction'.
+--   are left as they are), gets done_at = app_today(), note 'Assumed done at introduction'. Except the customer
+--   payment steps (proof 'payment', party 'customer': deposit, balance, paid): they keep following the payments.
 -- - seen_done_at = app_today() for every step of those orders that is done now (by evidence or assumed). The sync
 --   (0049) only moves a status for moves_status steps whose seen_done_at goes from null to set; without this the
 --   first save after go-live would jump statuses forward.
@@ -18,7 +19,7 @@
 --    where details like '%Closed on introduction of order steps; the step "Deposit from customer"%';
 --   update automation_rules set active = true where action = 'task' and only_if in ('deposit_open','balance_open');
 --     (this also switches on a chase rule that was already off before 0050; check the list first)
---   step rows can simply be deleted: delete from order_steps; update sales_orders set steps_since = null;
+--   step rows can simply be deleted: delete from order_steps where true; update sales_orders set steps_since = null where true;
 -- =====================================================================
 
 set local app.no_step_sync = 'on';
@@ -38,6 +39,8 @@ select v.sales_order_id, v.code, app_today(), 'Assumed done at introduction'
  where v.order_open and v.order_status <> 'draft'
    and step_st.rank < ord_st.rank
    and v.state in ('open','late','waiting')
+   -- money from the customer is never assumed: those steps follow the payments (an unpaid deposit stays open)
+   and not (t.proof = 'payment' and t.party = 'customer')
 on conflict (sales_order_id, code) do nothing;
 
 -- ---------- first seen: everything done at go-live ----------

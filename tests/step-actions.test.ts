@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { applyMigrations } from '../src/db/migrate.ts';
 import { freshDb, one, all } from './db.ts';
 import { seed, mkOrder, mkPO } from './fixtures.ts';
 
@@ -65,10 +67,13 @@ test('step_done only for check steps; step_skip needs a reason; reopen undoes bo
   await db.query(`update sales_orders set status = 'cancelled' where id = $1`, [o]);
   await fails(db.query(`select step_done($1, 'proofs_to_customer')`, [o]), /completed or cancelled/);
 
-  // roles: only admin / operations / finance; nobody writes order_steps directly
+  // roles: only admin / operations / finance, or no signed-in user (service / local test db, like can());
+  // nobody writes order_steps directly
   const o2 = await mkOrder(db, { pi: 'F2', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
   await as(db, null);
-  await fails(db.query(`select step_done($1, 'proofs_to_customer')`, [o2]), /^Not allowed$/);
+  await db.query(`select step_done($1, 'proofs_to_customer')`, [o2]);
+  assert.equal((await steps(db, o2)).proofs_to_customer.state, 'done', 'no jwt claim: allowed');
+  assert.equal((await rec(db, o2, 'proofs_to_customer')).done_by_user, null);
   await as(db, '00000000-0000-0000-0000-0000000000ff');
   await fails(db.query(`select step_skip($1, 'proofs_to_customer', 'x')`, [o2]), /^Not allowed$/);
   for (const priv of ['insert', 'update', 'delete']) {
@@ -219,7 +224,8 @@ test('status moves forward: customer deposit paid on a pi_sent order → deposit
   const d = await mkOrder(db, { type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
   await ship(db, d, { eta: '2026-12-01' });
   assert.equal(await status(db, d), 'draft');
-  // sync_order_steps can be called directly (role needed)
+  // sync_order_steps can be called directly (role needed when signed in)
+  await as(db, '00000000-0000-0000-0000-0000000000ff');
   await fails(db.query(`select sync_order_steps($1)`, [o]), /^Not allowed$/);
   await as(db, OPS);
   await db.query(`select sync_order_steps($1)`, [o]);
@@ -313,4 +319,56 @@ test('speed: 150 open FOB orders, select from v_order_steps where order_open < 3
   assert.deepEqual((await all<any>(db, `select distinct sales_order_id from order_steps`)).map(r => r.sales_order_id), [o]);
   assert.equal(Number((await one<any>(db, `select count(*) n from sales_orders where status <> 'pi_sent'`)).n), 1);
   assert.equal(await status(db, o), 'deposit_received');
+});
+
+test('one save that marks figures and steps: at commit the figures are refreshed first, once; steps and figures both right', async () => {
+  const db = await freshDb('2026-11-10'); const s = await seed(db);
+  const o = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 12 }] });
+  assert.equal(await status(db, o), 'pi_sent');
+  await db.exec('begin');
+  // figures: a new price (deposit 30% of 150 = 45); steps: the deposit paid in the same transaction
+  await db.query(`update sales_order_lines set unit_price = 15 where sales_order_id = $1`, [o]);
+  await db.query(`select register_customer_payment($1, '2026-11-09', 45)`, [o]);
+  assert.equal((await one<any>(db, `select count(*)::int n from figures_dirty where kind = 'figures'`)).n, 1);
+  assert.ok((await one<any>(db, `select count(*)::int n from steps_dirty where txid = txid_current()`)).n >= 1);
+  await db.exec('commit');
+  assert.equal((await one<any>(db, `select count(*)::int n from figures_dirty`)).n, 0);
+  assert.equal((await one<any>(db, `select count(*)::int n from steps_dirty`)).n, 0);
+  assert.deepEqual(await all(db, `select * from figures_drift()`), [], 'stored figures match the calculation');
+  const f = await one<any>(db, `select deposit_due, deposit_outstanding from v_orders where id = $1`, [o]);
+  assert.deepEqual([Number(f.deposit_due), Number(f.deposit_outstanding)], [45, 0], 'deposit from the new price');
+  const x = await steps(db, o);
+  assert.equal(x.customer_deposit.state, 'done'); assert.equal(x.customer_deposit.done_s, '2026-11-09');
+  assert.equal(await status(db, o), 'deposit_received');
+});
+
+test('access with Supabase-style default privileges: internal step helpers and steps_dirty closed to anon / authenticated', async () => {
+  // Supabase grants every new table and function to anon and authenticated directly; mimic that before the migrations
+  const db = new PGlite();
+  await db.exec(`create role anon nologin; create role authenticated nologin;
+    alter default privileges in schema public grant all on tables to anon, authenticated;
+    alter default privileges in schema public grant execute on functions to anon, authenticated;`);
+  await applyMigrations(db);
+  const fn = async (role: string, f: string) => (await one<any>(db, `select has_function_privilege($1, $2, 'execute') ok`, [role, f])).ok;
+  const internal = ['steps_move_status(uuid,text)', 'steps_sync(uuid)', 'steps_dirty_orders(text,jsonb)', 'trg_steps_dirty()',
+    'trg_steps_flush()', 'trg_allocation_status()', 'step_order_check(uuid)', 'step_target(uuid,text)', 'step_how(step_templates)'];
+  const actions = ['step_done(uuid,text,text)', 'step_skip(uuid,text,text)', 'step_reopen(uuid,text)', 'step_assign(uuid,text,uuid)',
+    'step_due(uuid,text,date)', 'artwork_revision(uuid,text)', 'sync_order_steps(uuid)'];
+  for (const f of internal) {
+    assert.equal(await fn('authenticated', f), false, `authenticated: ${f}`);
+    assert.equal(await fn('anon', f), false, `anon: ${f}`);
+  }
+  for (const f of actions) {
+    assert.equal(await fn('authenticated', f), true, `authenticated: ${f}`);
+    assert.equal(await fn('anon', f), false, `anon: ${f}`);
+  }
+  assert.equal(await fn('authenticated', 'order_flow(uuid)'), true, 'the web and v_order_steps call order_flow');
+  const tbl = async (role: string, t: string, p: string) => (await one<any>(db, `select has_table_privilege($1, $2, $3) ok`, [role, t, p])).ok;
+  assert.equal(await tbl('authenticated', 'order_steps', 'select'), true);
+  for (const p of ['insert', 'update', 'delete', 'truncate']) assert.equal(await tbl('authenticated', 'order_steps', p), false, p);
+  for (const p of ['select', 'insert', 'update', 'delete']) {
+    assert.equal(await tbl('authenticated', 'steps_dirty', p), false, `steps_dirty ${p}`);
+    assert.equal(await tbl('anon', 'steps_dirty', p), false, `anon steps_dirty ${p}`);
+    assert.equal(await tbl('anon', 'order_steps', p), false, `anon order_steps ${p}`);
+  }
 });

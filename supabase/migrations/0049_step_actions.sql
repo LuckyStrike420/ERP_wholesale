@@ -1,6 +1,7 @@
 -- =====================================================================
 -- 0049: step actions and sync on save (block 2).
--- - Step actions (the only way to write order_steps; security definer, roles admin / operations / finance):
+-- - Step actions (the only way to write order_steps; security definer, roles admin / operations / finance, or no
+--   signed-in user at all, like can() in 0025):
 --   step_done (check steps only), step_skip (a reason is needed), step_reopen, step_assign, step_due,
 --   artwork_revision (reopens the proofs and the approval; only proof files uploaded after it count),
 --   sync_order_steps.
@@ -13,6 +14,11 @@
 --     done do not move it again, so a manual step back with the status picker sticks until a new step completes.
 --     A validation rule that blocks the move leaves the status where it is; the save itself never fails because of it.
 --   - app.no_step_sync = on (per session / transaction) switches the marking off, e.g. for imports.
+--   - steps_dirty is keyed on (transaction, order), so two saves of one order never wait on each other's key.
+--   - a pending figures refresh (figures_dirty, 0043) runs first, once, so each order's sync reads stored figures
+--     instead of the full live line calculation.
+-- - Access: internal helpers closed to public, anon and authenticated; step actions for authenticated only;
+--   order_steps read-only and steps_dirty closed for anon / authenticated.
 -- - trg_allocation_status (0002) moves to deposit_received the same safe way, and only for the allocation that
 --   covers the deposit (not for later payments): a blocking rule no longer makes the payment fail, and a manual
 --   step back sticks.
@@ -20,8 +26,7 @@
 --            re-apply trg_allocation_status from 0002.
 -- =====================================================================
 
--- order_steps is written only by the functions below
-revoke insert, update, delete on order_steps from authenticated;
+-- order_steps is written only by the functions below (table rights: see "access" at the end)
 
 -- ---------- moving the status forward, safely ----------
 -- true when the order moved. The validation rules (0030) are checked at commit by a deferred trigger, where an
@@ -143,8 +148,13 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ---------- dirty orders, synced at commit ----------
--- one row per order to sync in the current transaction; other sessions never see it (rows are gone at commit)
-create table steps_dirty (sales_order_id uuid primary key);
+-- one row per order to sync in the current transaction; other sessions never see it (rows are gone at commit).
+-- Keyed on the transaction too: two saves of the same order at once never wait on each other's key.
+create table steps_dirty (
+  txid           bigint not null default txid_current(),
+  sales_order_id uuid not null,
+  primary key (txid, sales_order_id)
+);
 alter table steps_dirty enable row level security;
 
 create or replace function trg_steps_dirty() returns trigger
@@ -152,11 +162,11 @@ language plpgsql security definer set search_path = public as $$
 begin
   if coalesce(current_setting('app.no_step_sync', true), '') = 'on' then return null; end if;
   if tg_op in ('INSERT','UPDATE') then
-    insert into steps_dirty select distinct d.id from steps_dirty_orders(tg_table_name, to_jsonb(new)) d where d.id is not null
+    insert into steps_dirty (sales_order_id) select distinct d.id from steps_dirty_orders(tg_table_name, to_jsonb(new)) d where d.id is not null
       on conflict do nothing;
   end if;
   if tg_op in ('UPDATE','DELETE') then
-    insert into steps_dirty select distinct d.id from steps_dirty_orders(tg_table_name, to_jsonb(old)) d where d.id is not null
+    insert into steps_dirty (sales_order_id) select distinct d.id from steps_dirty_orders(tg_table_name, to_jsonb(old)) d where d.id is not null
       on conflict do nothing;
   end if;
   return null;
@@ -164,10 +174,17 @@ end $$;
 
 -- A sync that fails (a bug, not a rule) is logged and never undoes the user's save.
 -- A sync may mark the order again (e.g. its status update); that second sync finds nothing to change and stops.
+-- Figures first: while figures are pending (figures_dirty, 0043) v_order_lines, and so v_order_steps, falls back to
+-- the full live line calculation, once per order synced. So a pending figures refresh runs here, once, before the
+-- syncs; the figures flush of 0043 then finds nothing left to do.
 create or replace function trg_steps_flush() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  delete from steps_dirty where sales_order_id = new.sales_order_id;
+  if exists (select from figures_dirty where kind = 'figures') then
+    delete from figures_dirty where kind = 'figures';
+    perform refresh_order_figures();
+  end if;
+  delete from steps_dirty where txid = txid_current() and sales_order_id = new.sales_order_id;
   begin
     perform steps_sync(new.sales_order_id);
   exception when others then
@@ -189,11 +206,14 @@ end $$;
 
 -- ---------- step actions ----------
 -- the order may have steps changed by the current user; returns the order's transport side (us / customer)
+-- no signed-in user (service role, local test database) is allowed, the same rule as can() in 0025
 create or replace function step_order_check(p_order uuid) returns text
 language plpgsql stable security definer set search_path = public as $$
 declare o record;
 begin
-  if coalesce(app_role(), '') not in ('admin','operations','finance') then raise exception 'Not allowed'; end if;
+  if app_user_id() is not null and coalesce(app_role(), '') not in ('admin','operations','finance') then
+    raise exception 'Not allowed';
+  end if;
   select so.status, case when coalesce(so.incoterm, so.order_type) in ('DAP','DDP') then 'us' else 'customer' end as transport
     into o from sales_orders so where so.id = p_order;
   if not found then raise exception 'Order not found'; end if;
@@ -321,14 +341,40 @@ end $$;
 create or replace function sync_order_steps(p_order uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if coalesce(app_role(), '') not in ('admin','operations','finance') then raise exception 'Not allowed'; end if;
+  if app_user_id() is not null and coalesce(app_role(), '') not in ('admin','operations','finance') then
+    raise exception 'Not allowed';
+  end if;
   perform steps_sync(p_order);
 end $$;
 
 -- ---------- access ----------
-revoke execute on function steps_move_status(uuid, text), steps_sync(uuid), steps_dirty_orders(text, jsonb),
-  trg_steps_dirty(), trg_steps_flush(), trg_allocation_status(), step_order_check(uuid), step_target(uuid, text),
-  step_how(step_templates), step_done(uuid, text, text), step_skip(uuid, text, text), step_reopen(uuid, text),
-  step_assign(uuid, text, uuid), step_due(uuid, text, date), artwork_revision(uuid, text), sync_order_steps(uuid) from public;
+-- Supabase's default privileges give anon and authenticated every new table and function directly (not via public),
+-- so revoking from public alone is not enough. Internal helpers: nobody but their owner. Step actions: signed in only.
+-- order_flow() (0048) stays callable by authenticated: v_order_steps (security invoker) and the order page use it.
+do $$
+declare r text; f text;
+  internal text[] := array['steps_move_status(uuid, text)', 'steps_sync(uuid)', 'steps_dirty_orders(text, jsonb)',
+    'trg_steps_dirty()', 'trg_steps_flush()', 'trg_allocation_status()', 'step_order_check(uuid)', 'step_target(uuid, text)',
+    'step_how(step_templates)'];
+  actions text[] := array['step_done(uuid, text, text)', 'step_skip(uuid, text, text)', 'step_reopen(uuid, text)',
+    'step_assign(uuid, text, uuid)', 'step_due(uuid, text, date)', 'artwork_revision(uuid, text)', 'sync_order_steps(uuid)'];
+begin
+  foreach f in array internal || actions loop
+    execute format('revoke execute on function %s from public', f);
+  end loop;
+  foreach r in array array['anon', 'authenticated'] loop
+    continue when not exists (select from pg_roles where rolname = r);
+    foreach f in array internal || actions || array['order_flow(uuid)'] loop
+      continue when r = 'authenticated' and f = 'order_flow(uuid)';
+      execute format('revoke execute on function %s from %I', f, r);
+    end loop;
+    execute format('revoke all on table order_steps, steps_dirty from %I', r);
+    if r = 'anon' then
+      execute 'revoke all on table step_templates, v_order_steps from anon';
+    end if;
+  end loop;
+end $$;
 grant execute on function step_done(uuid, text, text), step_skip(uuid, text, text), step_reopen(uuid, text),
   step_assign(uuid, text, uuid), step_due(uuid, text, date), artwork_revision(uuid, text), sync_order_steps(uuid) to authenticated;
+-- people read order_steps (rows: the read_all policy of 0048); steps_dirty is only touched by the triggers above
+grant select on order_steps to authenticated;

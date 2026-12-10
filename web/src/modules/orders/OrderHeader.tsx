@@ -67,7 +67,8 @@ export function OrderHeader({ o, base, customer, term, delivery, pos, costs, chi
   }
 
   const late = Number(o.overdue_amount) > 0; const open = Number(o.outstanding) > 0.01;
-  const statuses = o.status === "cancelled" ? [...STATUS_ORDER, "cancelled"] : STATUS_ORDER;
+  // back to draft only while it is one; cancelled only shown when it is cancelled
+  const statuses = [...STATUS_ORDER.filter(s => s !== "draft" || o.status === "draft"), ...(o.status === "cancelled" ? ["cancelled"] : [])];
   const nextDue = next ? next.state === "late"
     ? { text: next.due_date ? `${Math.max(1, dayDiff(today(), next.due_date))} day${Math.max(1, dayDiff(today(), next.due_date)) === 1 ? "" : "s"} late` : "late", cls: "text-red-600 font-semibold" }
     : { text: next.due_date ? `due ${date(next.due_date)}` : "no deadline yet", cls: "text-gray-500" } : null;
@@ -103,7 +104,7 @@ export function OrderHeader({ o, base, customer, term, delivery, pos, costs, chi
               hint={[Number(o.vat_amount) ? `incl. VAT ${money(o.vat_amount, cur)}` : null, Number(o.adjustments) ? `incl. corrections ${money(o.adjustments, cur)}` : null].filter(Boolean).join(" · ") || `${o.line_count} line${o.line_count === 1 ? "" : "s"}`} />
             <Figure label="Received" value={money(o.paid, cur)} hint={Number(o.written_off) ? `written off ${money(o.written_off, cur)}` : o.last_payment_date ? `last on ${date(o.last_payment_date)}` : "nothing yet"} />
             <Figure label="Outstanding" value={money(o.outstanding, cur)} cls={late ? "text-red-600" : open ? "text-amber-600" : "text-green-600"}
-              hint={late ? `${money(o.overdue_amount, cur)} overdue, ${o.days_late} days` : open ? (o.balance_due_date || o.deposit_due_date ? `due ${date(Number(o.deposit_outstanding) > 0.01 && o.deposit_due_date ? o.deposit_due_date : o.balance_due_date)}` : "no due date set") : "fully paid"} />
+              hint={late ? `${money(o.overdue_amount, cur)} overdue, ${o.days_late} days` : o.reminder_due ? "EXW reminder due" : open ? (o.balance_due_date || o.deposit_due_date ? `due ${date(Number(o.deposit_outstanding) > 0.01 && o.deposit_due_date ? o.deposit_due_date : o.balance_due_date)}` : "no due date set") : "fully paid"} />
             {costs && <Figure label="Margin" value={money(o.margin, cur)} cls={Number(o.cost_missing_lines) > 0 ? "text-amber-600" : undefined} hint={marginPct(o.margin_pct, o.cost_missing_lines)} />}
           </dl>
         </div>

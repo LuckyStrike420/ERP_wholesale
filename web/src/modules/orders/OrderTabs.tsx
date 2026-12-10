@@ -1,6 +1,6 @@
 /**
  * The order page below its fixed top (header with the next step, step columns, order lines) is split into tabs:
- * Shipping · Money · Documents · Notes · History.
+ * Shipping · Money · Documents · Tasks & notes · History.
  * The tab is in the address (?tab=documents), so a link can open the right one; the last one used is remembered.
  * Each tab keeps its own block layout (Customize layout), saved per user.
  */
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { calc } from "@/modules/documents/ShippingDocument";
 
 export type Tab = "shipping" | "money" | "documents" | "notes" | "history";
-const LABEL: Record<Tab, string> = { shipping: "Shipping", money: "Money", documents: "Documents", notes: "Notes", history: "History" };
+const LABEL: Record<Tab, string> = { shipping: "Shipping", money: "Money", documents: "Documents", notes: "Tasks & notes", history: "History" };
 /** which blocks each tab shows */
 export const TABS: Record<Tab, string[]> = {
   shipping: ["details", "shipment", "packing", "shipping_docs"],

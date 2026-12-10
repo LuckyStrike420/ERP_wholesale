@@ -217,10 +217,10 @@ test('late vs open: due before app_today and not done → late; no ETA → custo
   const b = await steps(db, bare);
   assert.deepEqual(Object.values(b).filter((r: any) => r.state === 'late'), []);
   assert.equal(b.customer_po.state, 'waiting'); assert.equal(b.customer_paid.state, 'waiting');
-  // steps_since: a deadline before go-live counts from go-live; an unknown deadline stays unknown
+  // steps_since: an anchor before go-live counts from go-live (po_date 1 Oct → 10 Nov, + 2 wd); an unknown deadline stays unknown
   await db.query(`update sales_orders set steps_since = '2026-11-10' where id = $1`, [old]);
   x = await steps(db, old);
-  assert.equal(x.po_to_factory.due_s, '2026-11-10'); assert.equal(x.po_to_factory.state, 'open', 'due today is not late');
+  assert.equal(x.po_to_factory.due_s, '2026-11-12'); assert.equal(x.po_to_factory.state, 'open');
   assert.equal(x.customer_balance.state, 'waiting');
 });
 
