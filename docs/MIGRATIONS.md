@@ -51,9 +51,9 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0045_approvals_off.sql` | `0045_approvals_off` | ja (9 dec 2026; policy Low margin, id cff6e0d7-f11f-4de9-bcec-b243ff72ec2c, stond al uit) |
 | `0046_tasks_without_link.sql` | `0046_tasks_without_link` | ja (9 dec 2026) |
 | `0047_figures_refresh_safe_delete.sql` | `0047_figures_refresh_safe_delete` | ja (9 dec 2026) |
-| `0048_order_steps.sql` | `0048_order_steps` | **nee** (klaar, nog toepassen) |
-| `0049_step_actions.sql` | `0049_step_actions` | **nee** (klaar, nog toepassen) |
-| `0050_steps_go_live.sql` | `0050_steps_go_live` | **nee** (klaar, nog toepassen) |
+| `0048_order_steps.sql` | `0048_order_steps` | ja (10 dec 2026; 0048–0050 in één transactie) |
+| `0049_step_actions.sql` | `0049_step_actions` | ja (10 dec 2026; samen met 0048 en 0050) |
+| `0050_steps_go_live.sql` | `0050_steps_go_live` | ja (10 dec 2026; 57 stappen aangenomen; chase-regels uitgezet: a437e88d-2a2a-4639-addf-384df533603c "ETA in 14 days: chase the balance", e9b0a112-ba59-40f9-927c-cda6ecc5ae3f "PI sent: chase the deposit", beide stonden aan) |
 
 ## Regels
 
