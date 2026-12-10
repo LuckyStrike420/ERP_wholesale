@@ -26,8 +26,10 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   }, []);
   const nav = (to: string, opts?: { replace?: boolean }) => {
     if (to === path) return;
+    const samePage = to.split("?")[0] === path.split("?")[0];
     window.history[opts?.replace ? "replaceState" : "pushState"](null, "", BASE + to);
-    setPath(read()); window.scrollTo(0, 0);
+    // a new page starts at the top; a tab or filter on the same page (only ?… changes) keeps its place
+    setPath(read()); if (!samePage) window.scrollTo(0, 0);
   };
   const back = (fallback: string) => nav(fallback);
   return <Ctx.Provider value={{ path, nav, back }}>{children}</Ctx.Provider>;
