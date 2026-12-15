@@ -65,7 +65,9 @@
   /* shipping documents: no page margin, so the browser has no room for its own date / title / address lines;
      the document keeps its 14 mm white edge itself, on every page */
   @page doc { size: A4; margin: 0; }
-  .print-doc { page: doc; padding: 14mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* the whole page uses the document's page while one is shown, so nothing before or after it lands on a page with margins */
+  html:has(.print-doc), html:has(.print-doc) * { page: doc; }
+  .print-doc { padding: 14mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body { background: white; }
   [data-sonner-toaster] { display: none !important; }
 }
