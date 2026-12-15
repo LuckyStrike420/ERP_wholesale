@@ -162,7 +162,7 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
     </div>
     <p className="mx-auto mb-3 max-w-[210mm] text-xs text-gray-500 print:hidden">Click any text on the document to change it.{pl && " Cartons, weights and CBM are worked out from the carton data of each product; type over a number to change it, clear it to go back."}{(pod || soa) && " Empty lines are printed as lines to fill in by hand. Cartons are worked out from pieces per carton; without that the field stays open."}</p>
 
-    <article className="mx-auto max-w-[210mm] bg-white px-[14mm] py-[14mm] text-[11.5px] leading-snug text-gray-800 shadow-sm ring-1 ring-gray-200 print:max-w-none print:p-0 print:shadow-none print:ring-0">
+    <article className="print-doc mx-auto max-w-[210mm] bg-white px-[14mm] py-[14mm] text-[11.5px] leading-snug text-gray-800 shadow-sm ring-1 ring-gray-200 print:max-w-none print:p-0 print:shadow-none print:ring-0">
       <header className="flex items-start justify-between gap-8 border-b border-gray-200 pb-5">
         <div className="min-w-0 flex-1">
           <Label>{pl ? "Shipper" : "From"}</Label>
@@ -358,7 +358,7 @@ function ProofBody({ soa, h, setH, setL, rows, total, totalQty, removeLine, addL
     <button type="button" onClick={addLine} className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline print:hidden"><Plus className="h-3 w-3" />Add line</button>
 
     {soa ? <>
-      <div className="mt-6 bg-gray-50 px-4 py-3 text-gray-800">We confirm that the goods listed above were transported by us, or by a third party on our behalf, from the Netherlands to{" "}
+      <div className="mt-6 bg-gray-100 px-4 py-3 text-gray-800 [-webkit-print-color-adjust:exact] [print-color-adjust:exact]">We confirm that the goods listed above were transported by us, or by a third party on our behalf, from the Netherlands to{" "}
         <input aria-label="Country of arrival" value={h("destination_country") ?? ""} onChange={e => setH("destination_country")(e.target.value)} placeholder="country"
           size={Math.max(8, String(h("destination_country") ?? "").length)} className={cn(field, "inline w-auto font-semibold text-gray-900")} />, and arrived there on the date and at the place stated below.</div>
       <section className="mt-5 grid grid-cols-2 gap-x-8 gap-y-4">
