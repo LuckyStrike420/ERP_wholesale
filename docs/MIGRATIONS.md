@@ -57,6 +57,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0051_figures_refresh_closed.sql` | `0051_figures_refresh_closed` | ja (10 dec 2026; opslaan als ingelogde gebruiker getest, teruggedraaid) |
 | `0052_delivery_proof_documents.sql` | `0052_delivery_proof_documents` | ja (15 dec 2026) |
 | `0053_order_cmr_number.sql` | `0053_order_cmr_number` | ja (15 dec 2026) |
+| `0054_payments_per_order.sql` | `0054_payments_per_order` | nee |
 
 ## Regels
 
