@@ -1,15 +1,17 @@
 -- 0054 Payments per order (block 3): the factory side of every open order, and the totals for the Payments page.
 -- Roll back: drop view v_money_totals, v_money_pos;
 --
--- v_money_pos: one row per (open order, PO on its lines), plus one row per open PO without an open order
--- (stock, components, or its order was cancelled). "To pass on" follows the step rules in 0048:
+-- v_money_pos: one row per (order, PO on its lines) for every order that is not draft or cancelled, plus one row
+-- per open PO without such an order (stock, components, or its order was cancelled). "To pass on" follows the step rules in 0048:
 -- the factory deposit after the customer deposit, the factory balance after the customer balance.
 -- A PO shared by several orders waits for all of them, and is counted once in the totals.
 
 create view v_money_pos with (security_invoker = true) as
 with tol as (select setting_num('payment_tolerance') as tol),
+-- every order that still counts (not draft, not cancelled), completed ones too: a completed order is paid by the
+-- customer, but its factory balance can still be open, and that money is to pass on
 open_o as (
-  select id, pi_number, deposit_outstanding, outstanding from v_orders where is_open and status <> 'draft'
+  select id, pi_number, deposit_outstanding, outstanding from v_orders where status not in ('draft', 'cancelled')
 ),
 -- an order's POs: those on its lines, and those whose own lines (components) are linked to it (0048)
 link as (
@@ -68,7 +70,7 @@ cin as (
          coalesce(sum(o.overdue_amount), 0) as overdue_in,
          count(*)::int as orders
     from v_orders o cross join tol t
-   where o.is_open and o.status <> 'draft'
+   where o.status not in ('draft', 'cancelled') and (o.is_open or o.outstanding > t.tol)
    group by 1
 ),
 po1 as (

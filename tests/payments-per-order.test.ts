@@ -89,6 +89,18 @@ test('component PO linked to the order through its own line shows at that order'
   assert.equal(r.pi_number, '26005');
 });
 
+test('completed order with the factory still unpaid keeps its money to pass on', async () => {
+  const { db, p, o, cur } = await setup();
+  await db.query(`insert into invoices (sales_order_id, invoice_number, invoice_date) values ($1, 'CI-9', '2026-11-05')`, [o]);
+  await db.query(`select register_customer_payment($1, '2026-11-06', $2)`, [o, num((await order(db, o)).outstanding)]);
+  await db.query(`update sales_orders set status = 'completed' where id = $1`, [o]);
+  const r = await row(db, p);
+  assert.equal(r.sales_order_id, o);
+  assert.equal(r.balance_state, 'to_pass_on');
+  assert.equal(num(r.to_pass_on), num((await po(db, p)).outstanding));
+  assert.equal(num((await totals(db, cur)).to_pass_on), num((await po(db, p)).outstanding));
+});
+
 test('voided payment does not count', async () => {
   const { db, p, o } = await setup();
   const pay = (await one<any>(db, `select register_customer_payment($1, '2026-11-02', $2) id`, [o, num((await order(db, o)).deposit_due)])).id;

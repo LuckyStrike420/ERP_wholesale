@@ -4,7 +4,7 @@
  *   /payments/suppliers  the same page (old links)
  *   /payments/ledger     every payment in and out
  *   /payments/:id/void   void a payment (keeps it in the history)
- * Reads v_orders, v_money_pos, v_money_totals and v_order_steps (money track); four light queries.
+ * Reads v_orders (all, filtered here), v_money_pos, v_money_totals and v_order_steps (money track); four light queries.
  */
 import { useMemo } from "react";
 import { Receipt, Search } from "lucide-react";
@@ -50,9 +50,10 @@ const STATE_DONE = new Set(["done", "skipped"]);
 
 export function ByOrder() {
   const nav = useNav(); const q = useQuery();
-  const f = q.get("f") ?? "open"; const term = (q.get("q") ?? "").trim().toLowerCase();
+  // old links (notifications, dashboard) still say ?bucket=overdue
+  const f = q.get("f") ?? (q.get("bucket") === "overdue" ? "overdue" : "open"); const term = (q.get("q") ?? "").trim().toLowerCase();
   const set = (k: string, v: string) => { const n = new URLSearchParams(q); if (v && !(k === "f" && v === "open")) n.set(k, v); else n.delete(k); nav(`/payments${n.toString() ? "?" + n : ""}`, { replace: true }); };
-  const orders = useRows("v_orders", { eq: { is_open: true } });
+  const orders = useRows("v_orders");
   const pos = useRows("v_money_pos").rows;
   const totals = useRows("v_money_totals").rows;
   const steps = useRows("v_order_steps", { eq: { order_open: true, track: "money" }, order: [["sort", "asc"]] }).rows;
@@ -60,7 +61,9 @@ export function ByOrder() {
   const rows = useMemo(() => {
     const byOrder = new Map<string, any[]>();
     for (const p of pos) if (p.sales_order_id) byOrder.set(p.sales_order_id, [...(byOrder.get(p.sales_order_id) ?? []), p]);
-    return orders.rows.filter(o => o.status !== "draft").map(o => {
+    // open orders, plus completed ones the customer still owes (voided payment) or whose factory is not paid yet
+    return orders.rows.filter(o => o.status !== "draft" && o.status !== "cancelled"
+      && (o.is_open || Number(o.outstanding) > TOL || (byOrder.get(o.id) ?? []).some(p => Number(p.outstanding) > TOL))).map(o => {
       const c = customerParts(o), ps = byOrder.get(o.id) ?? [];
       const next = steps.find(s => s.sales_order_id === o.id && !STATE_DONE.has(s.state));
       const overdue = Number(o.overdue_amount) > TOL || ps.some(p => p.deposit_state === "late" || p.balance_state === "late");
