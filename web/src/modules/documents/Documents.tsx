@@ -15,7 +15,7 @@ import { ConfirmDialog, Pill, Section, selectClass } from "@/app/ui";
 import { date, fileSize, STATUS_LABEL } from "@/app/format";
 import { toast } from "@/app/notify";
 import { cn } from "@/lib/utils";
-import { docPath } from "./ShippingDocument";
+import { DOC_LABEL, docPath, type DocType } from "./ShippingDocument";
 
 const MAX_MB = 50;
 const safeName = (n: string) => n.normalize("NFKD").replace(/[^\w.\-]+/g, "_").slice(-120);
@@ -129,13 +129,18 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
   const all = [...onOrder.map(a => ({ ...a, where: "" })), ...onShip.map(a => ({ ...a, where: "on the shipment" })), ...onPos.map(a => ({ ...a, where: "on the PO" }))];
   const loose = onOrder.filter(a => !a.slot);
   const target = (s: any) => slotTarget(s.code, s.stored_on, o, shipment, lines);
+  // which delivery proof fits the terms: we deliver → the receiver signs a POD; the customer collects → statement of arrival
+  const terms = o.incoterm ?? o.order_type;
+  const proofTypes: DocType[] = ["DAP", "DDP"].includes(terms) ? ["proof_of_delivery"] : ["EXW", "FCA"].includes(terms) ? ["arrival_statement"] : ["proof_of_delivery", "arrival_statement"];
 
   const card = (s: any): ReactNode => {
     const files = all.filter(a => a.slot === s.code);
     const appDocs: { label: string; to: string }[] = s.made_in_app === "invoice" ? (o.invoice_number ? [{ label: `Invoice ${o.invoice_number}`, to: `${base}/commercial-invoice` }] : [])
       : s.made_in_app === "pi" ? (s.state === "present" || files.length ? [{ label: `PI ${o.pi_number} (made in the app)`, to: `${base}/pi` }] : [])
       : s.made_in_app === "purchase_order" ? pos.map(p => ({ label: `PO ${p.po_number} (made in the app)`, to: poPath(p, "/pdf") }))
-      : s.made_in_app ? made.filter(m => m.doc_type === s.made_in_app).map(m => ({ label: `${m.doc_number} (made in the app)`, to: docPath(o, m.doc_number) })) : [];
+      : s.made_in_app ? made.filter(m => m.doc_type === s.made_in_app).map(m => ({ label: `${m.doc_number} (made in the app)`, to: docPath(o, m.doc_number) }))
+      // proof of delivery: the forms made in the app are listed, but only the signed scan counts
+      : s.code === "pol" ? made.filter(m => proofTypes.includes(m.doc_type)).map(m => ({ label: `${m.doc_number} (to sign, made in the app)`, to: docPath(o, m.doc_number) })) : [];
     const late = s.state === "missing" && s.due_now;
     const status = s.state === "present" ? <Pill tone="green"><Check className="mr-0.5 inline h-3 w-3" />Present</Pill>
       : s.state === "waived" ? <Pill tone="grey">Not needed</Pill>
@@ -163,6 +168,7 @@ export function OrderDocSlots({ o, shipment, lines }: { o: any; shipment: any; l
       <div className="mt-auto flex items-center gap-3 pt-3">
         <UploadButton busy={busy} label={files.length ? "Add file" : "Upload"} onFiles={f => upload(f, { ...target(s), slot: s.code, label: s.label })} name={s.label} />
         {s.made_in_app === "packing_list" && !appDocs.length && <Link to={`${base}/documents/new?type=packing_list`} className="text-xs font-medium text-indigo-600 hover:underline">Make in the app</Link>}
+        {s.code === "pol" && !appDocs.length && proofTypes.map(t => <Link key={t} to={`${base}/documents/new?type=${t}`} className="text-xs font-medium text-indigo-600 hover:underline">Make {DOC_LABEL[t].toLowerCase()}</Link>)}
         {s.is_required && s.state === "missing" && waive?.code !== s.code && <button type="button" onClick={() => setWaive({ code: s.code, reason: "" })} className="text-xs font-medium text-gray-500 hover:text-gray-900">Not needed…</button>}
       </div>
     </DropBox>;
