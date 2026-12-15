@@ -363,8 +363,10 @@ function ProofBody({ soa, h, setH, setL, rows, total, totalQty, removeLine, addL
           size={Math.max(8, String(h("destination_country") ?? "").length)} className={cn(field, "inline w-auto font-semibold text-gray-900")} />, and arrived there on the date and at the place stated below.</div>
       <section className="mt-5 grid grid-cols-2 gap-x-8 gap-y-4">
         <Fill label="Date of arrival" value={h("arrival_date")} onChange={setH("arrival_date")} />
-        <Fill label="Place of arrival (correct if different)" value={h("arrival_place")} onChange={setH("arrival_place")} />
         <Fill label="Vehicle registration / carrier" value={h("vehicle_plate") || h("collected_by")} onChange={setH("vehicle_plate")} />
+        {/* filled in by the buyer: two lines, so a long address fits */}
+        <div className="col-span-2"><input aria-label="Place of arrival, line 1" value={h("arrival_line_1") ?? ""} onChange={e => setH("arrival_line_1")(e.target.value)} className={cn(field, "h-7 rounded-none border-b border-gray-400")} />
+          <Fill label="Place of arrival (full address)" value={h("arrival_line_2")} onChange={setH("arrival_line_2")} /></div>
         <Fill label="Name of person who accepted the goods" value={h("accepted_by")} onChange={setH("accepted_by")} />
       </section>
       <section className="mt-10 grid grid-cols-4 gap-6">

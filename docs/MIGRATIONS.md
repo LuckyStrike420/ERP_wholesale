@@ -56,6 +56,7 @@ De database wordt opgebouwd uit genummerde SQL-bestanden in `supabase/migrations
 | `0050_steps_go_live.sql` | `0050_steps_go_live` | ja (10 dec 2026; 57 stappen aangenomen; chase-regels uitgezet: a437e88d-2a2a-4639-addf-384df533603c "ETA in 14 days: chase the balance", e9b0a112-ba59-40f9-927c-cda6ecc5ae3f "PI sent: chase the deposit", beide stonden aan) |
 | `0051_figures_refresh_closed.sql` | `0051_figures_refresh_closed` | ja (10 dec 2026; opslaan als ingelogde gebruiker getest, teruggedraaid) |
 | `0052_delivery_proof_documents.sql` | `0052_delivery_proof_documents` | ja (15 dec 2026) |
+| `0053_order_cmr_number.sql` | `0053_order_cmr_number` | ja (15 dec 2026) |
 
 ## Regels
 

@@ -90,6 +90,7 @@ export default function OrderDetail() {
           ["PO date", date(o.po_date)], ["PI sent", date(o.pi_date)],
           ["Delivery", delivery ? <span title={incotermHint(delivery.incoterm)}>{incotermText(delivery.incoterm, delivery.delivery_place)}{delivery.we_arrange_transport && <span className="text-gray-500"> · we arrange transport</span>}</span> : "–"],
           ["Invoice", o.invoice_number ? `${o.invoice_number} · ${date(o.invoice_date)}` : locked ? "–" : <Link to={`${base}/invoice`} className="text-indigo-600 hover:underline">Register invoice</Link>],
+          ["CMR", <CmrField key="cmr" o={o} fallback={shipment?.cmr_number} locked={o.status === "cancelled"} />],
           ["Shipment", shipment ? <Link to={shipmentPath(shipment, "/edit")} className="text-indigo-600 hover:underline">{SHIP_LABEL[shipment.status]}{shipment.eta ? ` · ETA ${date(shipment.eta)}` : ""}</Link> : <span className="text-gray-400">none yet</span>],
           ["Note", o.notes ?? "–"],
         ]} />
@@ -167,4 +168,21 @@ export default function OrderDetail() {
     <TabBlocks key={tab} page={`order.${tab}`} blocks={TABS[tab].map(id => blocks[id]).filter(Boolean)} />
     <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} danger title={confirm?.title ?? ""} body={confirm?.body} confirmLabel={confirm?.label} onConfirm={() => confirm?.go()} />
   </>;
+}
+
+/** the order's CMR number, typed once: the packing list, delivery note, proof of delivery and statement of arrival fill it in */
+function CmrField({ o, fallback, locked }: { o: any; fallback?: string | null; locked: boolean }) {
+  const { db, save } = useApp();
+  const own = useRows("sales_orders", { eq: { id: o.id } }).rows[0];
+  const stored: string = own?.cmr_number ?? "";
+  const [v, setV] = useState<string | null>(null);   // null: not being edited
+  const commit = async () => {
+    if (v === null) return; const next = v.trim();
+    if (next !== stored) await save(() => db.update("sales_orders", { id: o.id }, { cmr_number: next || null }), next ? "CMR number saved" : "CMR number removed");
+    setV(null);
+  };
+  if (locked) return <>{stored || fallback || "–"}</>;
+  return <input aria-label="CMR number" value={v ?? stored} placeholder={fallback ? `${fallback} (from the shipment)` : "Type the CMR number"}
+    onChange={e => setV(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") { setV(null); (e.target as HTMLInputElement).blur(); } }}
+    className="w-full max-w-[16rem] rounded-sm border-b border-dashed border-gray-300 bg-transparent px-0.5 outline-none placeholder:text-gray-400 hover:border-gray-500 focus:border-indigo-500" />;
 }
