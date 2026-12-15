@@ -23,7 +23,7 @@ import { BatchDetail, BatchForm, BatchItemForm } from "@/modules/stock/Batches";
 import { ReportBuilder } from "@/modules/reports/Custom";
 import { Approvals, ApprovalPolicies, ApprovalPolicyForm } from "@/modules/approvals/Approvals";
 import { LineCost, OrderPurchaseOrder, OrderCorrection, OrderEdit, OrderInvoice, OrderLine, OrderPayment, OrderWriteOff } from "@/modules/orders/OrderForms";
-import { Ledger, ToPay, ToReceive, VoidPayment } from "@/modules/payments/Payments";
+import { ByOrder, Ledger, VoidPayment } from "@/modules/payments/Payments";
 import { PurchaseOrderDetail, PurchaseOrderEdit, PurchaseOrderInvoice, PurchaseOrderNew, PurchaseOrderPayment, PurchaseOrderWriteOff, PurchaseOrders } from "@/modules/purchasing/Purchasing";
 import { CustomerDetail, CustomerForm, Customers, SupplierDetail, SupplierForm, Suppliers } from "@/modules/parties/Parties";
 import { PriceForm, Prices, ProductForm, Products } from "@/modules/catalog/Catalog";
@@ -50,7 +50,7 @@ const ALL_ROUTES: Route[] = [
   r("/orders/:ref/payment", "orders", OrderPayment), r("/orders/:ref/invoice", "orders", OrderInvoice),
   r("/orders/:ref/correction", "orders", OrderCorrection), r("/orders/:ref/purchase-order", "orders", OrderPurchaseOrder), r("/orders/:ref/pi", "orders", ProformaInvoice), r("/orders/:ref/commercial-invoice", "orders", CommercialInvoice),
   r("/orders/:ref/documents/new", "orders", ShippingDocumentNew), r("/orders/:ref/documents/:doc", "orders", ShippingDocumentEdit), r("/orders/:ref/write-off", "orders", OrderWriteOff),
-  r("/payments", "payments", ToReceive), r("/payments/suppliers", "payments", ToPay), r("/payments/ledger", "payments", Ledger),
+  r("/payments", "payments", ByOrder), r("/payments/suppliers", "payments", ByOrder), r("/payments/ledger", "payments", Ledger),
   r("/payments/:id/void", "payments", VoidPayment),
   r("/costs/new", "orders", LandedCostForm), r("/costs/:id", "orders", LandedCostForm),
   r("/approvals", "approvals", () => <Approvals tab="open" />), r("/approvals/all", "approvals", () => <Approvals tab="all" />),

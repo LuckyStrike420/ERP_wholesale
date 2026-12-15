@@ -1,27 +1,25 @@
 /**
  * Payments module.
- *   /payments            to receive from customers, most urgent first
- *   /payments/suppliers  to pay to suppliers
+ *   /payments            per open order: customer left, factory right, the next money step (block 3)
+ *   /payments/suppliers  the same page (old links)
  *   /payments/ledger     every payment in and out
  *   /payments/:id/void   void a payment (keeps it in the history)
+ * Reads v_orders, v_money_pos, v_money_totals and v_order_steps (money track); four light queries.
  */
 import { useMemo } from "react";
-import { BellPlus, Clock, Receipt } from "lucide-react";
+import { Receipt, Search } from "lucide-react";
 import { useApp, useRows } from "@/app/store";
 import { Link, useNav, useParams, useQuery } from "@/app/router";
 import { byShort, orderPath, poPath } from "@/app/paths";
 import { DataTable, FormPage, Loading, NotFound, Notice, PageHeader, Pill, Section, StatusPill, TabLinks, selectClass } from "@/app/ui";
-import { BUCKET_LABEL, BUCKET_TONE, date, dateShort, days, money } from "@/app/format";
+import { date, dateShort, days, money } from "@/app/format";
 import { cn } from "@/lib/utils";
-import { newTaskPath, taskPath } from "@/modules/tasks/Tasks";
 
-const ORDER = ["overdue", "reminder", "due_soon", "no_due_date", "scheduled"];
-const RANK: Record<string, number> = Object.fromEntries(ORDER.map((b, i) => [b, i]));
+const TOL = 0.01;
+const today = () => new Date().toISOString().slice(0, 10);
 
 function PaymentTabs() {
-  const totals = useRows("v_open_items_totals").rows;
-  const n = (d: string) => totals.filter(t => t.direction === d).reduce((a, t) => a + Number(t.items), 0);
-  return <TabLinks tabs={[{ to: "/payments", label: "To receive", count: n("in") }, { to: "/payments/suppliers", label: "To pay", count: n("out") }, { to: "/payments/ledger", label: "Ledger" }]} />;
+  return <TabLinks tabs={[{ to: "/payments", label: "By order" }, { to: "/payments/ledger", label: "Ledger" }]} />;
 }
 
 /** amounts per currency, one per line: euro and dollar are never added together */
@@ -30,81 +28,158 @@ const PerCurrency = ({ rows, k, empty = "–" }: { rows: any[]; k: string; empty
   return shown.length ? <div className="space-y-0.5">{shown.map(r => <div key={r.currency}>{money(r[k], r.currency, 0)}</div>)}</div> : <span className="text-gray-400">{empty}</span>;
 };
 
-export function OpenItems({ direction }: { direction: "in" | "out" }) {
+type Part = "paid" | "open" | "late" | "none" | "to_pass_on" | "after_customer";
+const PART: Record<Part, { tone: string; label: string }> = {
+  paid: { tone: "green", label: "paid" }, open: { tone: "grey", label: "open" }, late: { tone: "red", label: "late" },
+  none: { tone: "", label: "none" }, to_pass_on: { tone: "amber", label: "to pass on" }, after_customer: { tone: "grey", label: "after customer" },
+};
+const PartPill = ({ s, extra }: { s: Part; extra?: string }) => s === "none" ? <span className="text-xs text-gray-400">none</span>
+  : <Pill tone={PART[s].tone}>{PART[s].label}{extra ? ` · ${extra}` : ""}</Pill>;
+
+/** the customer side of one order, from v_orders */
+function customerParts(o: any) {
+  const t = today(), dep = Number(o.deposit_due), depOut = Number(o.deposit_outstanding), out = Number(o.outstanding);
+  const balOut = out - depOut, bal = Number(o.total_receivable) - dep;
+  const deposit: Part = dep <= TOL ? "none" : depOut <= TOL ? "paid" : o.deposit_due_date && o.deposit_due_date < t ? "late" : "open";
+  const balance: Part = bal <= TOL ? "none" : out <= TOL ? "paid" : o.balance_due_date && o.balance_due_date < t ? "late" : "open";
+  return { dep, depOut, bal, balOut, deposit, balance };
+}
+
+const FILTERS = [["open", "Open money"], ["overdue", "Overdue"], ["pass", "To pass on"], ["waiting", "Waiting for customer"], ["all", "All"]] as const;
+const STATE_DONE = new Set(["done", "skipped"]);
+
+export function ByOrder() {
   const nav = useNav(); const q = useQuery();
-  const bucket = q.get("bucket") ?? ""; const cur = q.get("currency") ?? "";
-  const base = direction === "in" ? "/payments" : "/payments/suppliers";
-  const set = (k: string, v: string) => { const n = new URLSearchParams(q); if (v) n.set(k, v); else n.delete(k); nav(`${base}${n.toString() ? "?" + n : ""}`, { replace: true }); };
-  const items = useRows("v_open_items", { eq: { direction } });
-  const totals = useRows("v_open_items_totals", { eq: { direction } }).rows;
-  const summary = useRows("v_open_items_summary", { eq: { direction } }).rows;
-  const count = (b: string) => summary.filter(s => s.bucket === b && (!cur || s.currency === cur)).reduce((a, s) => a + Number(s.items), 0);
-  // open tasks per order / PO, so you see whether someone is already chasing it
-  const tasks = useRows("v_tasks", { eq: { status: "open" } }).rows;
-  const taskFor = (r: any) => tasks.filter(t => direction === "in" ? t.sales_order_id === r.id : t.purchase_order_id === r.id).sort((a, b) => String(a.due_date ?? "9").localeCompare(String(b.due_date ?? "9")))[0];
-  const rows = useMemo(() => items.rows.filter(r => (!bucket || r.bucket === bucket) && (!cur || r.currency === cur))
-    .sort((a, b) => RANK[a.bucket] - RANK[b.bucket] || Number(b.days_late ?? 0) - Number(a.days_late ?? 0) || Number(b.days_open ?? -1) - Number(a.days_open ?? -1)),
-    [items.rows, bucket, cur]);
-  const t = totals.filter(x => !cur || x.currency === cur);
-  const undated = t.reduce((a, x) => a + Number(x.undated_items), 0), all = t.reduce((a, x) => a + Number(x.items), 0);
-  const isIn = direction === "in";
-  const pathOf = (r: any) => isIn ? orderPath({ pi_number: r.reference, id: r.id }) : poPath({ po_number: r.reference });
+  const f = q.get("f") ?? "open"; const term = (q.get("q") ?? "").trim().toLowerCase();
+  const set = (k: string, v: string) => { const n = new URLSearchParams(q); if (v && !(k === "f" && v === "open")) n.set(k, v); else n.delete(k); nav(`/payments${n.toString() ? "?" + n : ""}`, { replace: true }); };
+  const orders = useRows("v_orders", { eq: { is_open: true } });
+  const pos = useRows("v_money_pos").rows;
+  const totals = useRows("v_money_totals").rows;
+  const steps = useRows("v_order_steps", { eq: { order_open: true, track: "money" }, order: [["sort", "asc"]] }).rows;
+
+  const rows = useMemo(() => {
+    const byOrder = new Map<string, any[]>();
+    for (const p of pos) if (p.sales_order_id) byOrder.set(p.sales_order_id, [...(byOrder.get(p.sales_order_id) ?? []), p]);
+    return orders.rows.filter(o => o.status !== "draft").map(o => {
+      const c = customerParts(o), ps = byOrder.get(o.id) ?? [];
+      const next = steps.find(s => s.sales_order_id === o.id && !STATE_DONE.has(s.state));
+      const overdue = Number(o.overdue_amount) > TOL || ps.some(p => p.deposit_state === "late" || p.balance_state === "late");
+      const pass = ps.some(p => Number(p.to_pass_on) > TOL);
+      const openMoney = Number(o.outstanding) > TOL || ps.some(p => Number(p.outstanding) > TOL);
+      return { o, c, ps, next, overdue, pass, openMoney };
+    });
+  }, [orders.rows, pos, steps]);
+
+  const match = (r: any) => !term || [r.o.pi_number, r.o.customer_name, ...r.ps.flatMap((p: any) => [p.po_number, p.supplier_name])].some(x => String(x ?? "").toLowerCase().includes(term));
+  const inFilter = (r: any, k: string) => k === "all" ? true : k === "open" ? r.openMoney : k === "overdue" ? r.overdue : k === "pass" ? r.pass
+    : Number(r.o.outstanding) > TOL && !r.overdue;
+  const shown = rows.filter(r => match(r) && inFilter(r, f))
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || Number(b.pass) - Number(a.pass)
+      || String(a.next?.due_date ?? "9").localeCompare(String(b.next?.due_date ?? "9")) || String(a.o.pi_number).localeCompare(String(b.o.pi_number)));
+  const loose = pos.filter(p => !p.sales_order_id && match({ o: {}, ps: [p] }));
+  const t = (k: string) => totals.reduce((a, x) => a + Number(x[k] > 0 ? 1 : 0), 0);
 
   return <>
-    <PageHeader title="Payments" sub={isIn ? "Everything customers still have to pay, most urgent first." : "Everything we still have to pay to suppliers, most urgent first."} />
+    <PageHeader title="Payments" sub="Per open order: what came in from the customer, what went out to the factory, and what still has to be passed on." />
     <PaymentTabs />
 
-    <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-      <SummaryCard label={isIn ? "Still to receive" : "Still to pay"} value={<PerCurrency rows={t} k="outstanding" empty="nothing open" />} hint={`${all} open ${isIn ? "order" : "PO"}${all === 1 ? "" : "s"}`} />
-      <SummaryCard label="Overdue" tone={t.some(x => Number(x.overdue_amount) > 0) ? "bad" : undefined} value={<PerCurrency rows={t} k="overdue_amount" empty="none" />}
-        hint={`${count("overdue")} past their due date`} onClick={() => set("bucket", "overdue")} active={bucket === "overdue"} />
-      <SummaryCard label={isIn ? "Reminder or due within 7 days" : "Due within 7 days"} tone={count("reminder") + count("due_soon") > 0 ? "warn" : undefined}
-        value={<span className="tabular-nums">{count("reminder") + count("due_soon")}</span>} hint={isIn ? `${count("reminder")} EXW reminder${count("reminder") === 1 ? "" : "s"}, ${count("due_soon")} due soon` : `${count("due_soon")} due soon`}
-        onClick={() => set("bucket", count("reminder") ? "reminder" : "due_soon")} active={bucket === "reminder" || bucket === "due_soon"} />
-      <SummaryCard label="No due date" tone={undated ? "warn" : undefined} value={<PerCurrency rows={t} k="undated_amount" empty="none" />}
-        hint={`${undated} of ${all} cannot be judged late or on time`} onClick={() => set("bucket", "no_due_date")} active={bucket === "no_due_date"} />
+    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <SummaryCard label="To receive" value={<PerCurrency rows={totals} k="to_receive" empty="nothing open" />}
+        hint={t("overdue_in") ? <span className="text-rose-600">overdue: {totals.filter(x => Number(x.overdue_in) > 0).map(x => money(x.overdue_in, x.currency, 0)).join(" · ")}</span> : "nothing overdue"} />
+      <SummaryCard label="To pay" value={<PerCurrency rows={totals} k="to_pay" empty="nothing open" />}
+        hint={t("overdue_out") ? <span className="text-rose-600">overdue: {totals.filter(x => Number(x.overdue_out) > 0).map(x => money(x.overdue_out, x.currency, 0)).join(" · ")}</span> : "nothing overdue"} />
+      <SummaryCard label="To pass on" tone={t("to_pass_on") ? "warn" : undefined} value={<PerCurrency rows={totals} k="to_pass_on" empty="nothing" />}
+        hint="Received from the customer, not yet paid to the factory" onClick={() => set("f", "pass")} active={f === "pass"} />
     </div>
 
-    {undated > 0 && !bucket && <Notice tone="amber" className="mb-6">
-      <b>{undated} of {all}</b> open amounts have no due date, so the app cannot tell whether they are late. They are listed by how long they have been open.
-      Set a due date on the {isIn ? "order" : "PO"} (Edit → Payment terms) to track lateness.
-    </Notice>}
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap gap-1">
+        {FILTERS.map(([k, label]) => <button key={k} onClick={() => set("f", k)} className={cn("rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+          f === k ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200")}>{label} <span className="tabular-nums opacity-70">{rows.filter(r => match(r) && inFilter(r, k)).length}</span></button>)}
+      </div>
+      <label className="relative"><Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-gray-400" />
+        <input aria-label="Search" defaultValue={q.get("q") ?? ""} onChange={e => set("q", e.target.value)} placeholder="Search PI, customer, PO, supplier…"
+          className={selectClass + " h-8 w-64 pl-8"} /></label>
+    </div>
 
-    <Section>
-      <DataTable rows={rows} rowTo={pathOf} exportName={isIn ? "to-receive" : "to-pay"} empty={bucket ? `Nothing in "${BUCKET_LABEL[bucket]}"` : "Nothing open"} search
-        toolbar={<>
-          <div className="flex flex-wrap gap-1">
-            {[["", "All", all], ...ORDER.filter(b => isIn || b !== "reminder").map(b => [b, BUCKET_LABEL[b], count(b)])].map(([b, label, n]) =>
-              <button key={String(b)} onClick={() => set("bucket", String(b))} className={cn("rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
-                bucket === b ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200")}>{label} <span className="tabular-nums opacity-70">{n}</span></button>)}
-          </div>
-          <select aria-label="Currency" className={selectClass + " h-8 w-28"} value={cur} onChange={e => set("currency", e.target.value)}><option value="">EUR + USD</option><option>EUR</option><option>USD</option></select>
-        </>}
-        cols={[
-          { key: "reference", header: isIn ? "PI#" : "PO#", value: r => RANK[r.bucket] * 1e6 + Number(r.reference), render: r => <div><div className="font-semibold text-gray-900">{r.reference}</div><div className="mt-1"><Pill tone={BUCKET_TONE[r.bucket]}>{BUCKET_LABEL[r.bucket]}</Pill></div></div> },
-          { key: "party", header: isIn ? "Customer" : "Supplier", wrap: true, render: r => <div className="min-w-40"><div className="text-gray-900">{r.party}</div><div className="text-xs text-gray-500">{r.order_type} · {r.currency}</div></div> },
-          ...(isIn ? [{ key: "status", header: "Order status", render: (r: any) => <StatusPill status={r.status} /> }] : []),
-          { key: "outstanding", header: "Outstanding", align: "right", render: r => <div><div className={cn("font-semibold", r.bucket === "overdue" ? "text-rose-600" : "text-gray-900")}>{money(r.outstanding, r.currency)}</div>
-              <div className="text-xs text-gray-500">{Number(r.paid) ? `${money(r.paid, r.currency, 0)} paid of ${money(r.total, r.currency, 0)}` : `of ${money(r.total, r.currency, 0)}`}</div></div> },
-          { key: "next_due_date", header: "Due", render: r => r.next_due_date ? <div>{dateShort(r.next_due_date)}<div className="text-xs text-gray-500">{r.next_due_part}</div></div>
-              : <div>{r.reminder_due ? <span className="text-amber-700">reminder since {dateShort(r.reminder_date)}</span> : <span className="text-gray-400">not set</span>}
-                  <div><Link to={pathOf(r) + "/edit"} className="text-xs text-indigo-600 hover:underline">set due date</Link></div></div> },
-          { key: "days", header: "Late / open", value: r => r.days_late ?? -1, render: r => r.days_late ? <span className="font-semibold text-rose-600">{days(r.days_late)} late</span>
-              : r.days_open != null ? <span className={cn("inline-flex items-center gap-1", Number(r.days_open) > 60 ? "font-medium text-amber-700" : "text-gray-600")}><Clock className="h-3 w-3" />{days(r.days_open)}</span>
-              : <span className="text-gray-400">date unknown</span> },
-          { key: "act", header: "", render: r => { const t = taskFor(r); const part = r.next_due_part === "deposit" ? "deposit" : "payment";
-              return <div className="flex flex-col items-end gap-1">
-                <Link to={pathOf(r) + "/payment"} className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:border-indigo-300 hover:text-indigo-600"><Receipt className="h-3.5 w-3.5" />Payment</Link>
-                {t ? <Link to={taskPath(t)} title={t.title} className="text-xs text-gray-500 hover:text-indigo-600">task {t.due_date ? dateShort(t.due_date) : "open"}</Link>
-                  : <Link to={newTaskPath({ ...(isIn ? { order: r.reference } : { po: r.reference }), title: isIn ? `Chase ${part} PI ${r.reference} (${r.party})` : `Pay ${part} PO ${r.reference} (${r.party})`, due: r.next_due_date, back: isIn ? "/payments" : "/payments/suppliers" })}
-                      className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-indigo-600"><BellPlus className="h-3 w-3" />add task</Link>}
-              </div>; } },
+    {orders.loading && !rows.length ? <Loading /> : shown.length === 0 ? <Section><div className="py-10 text-center text-sm text-gray-500">Nothing here</div></Section>
+      : <div className="space-y-3">{shown.map(r => <OrderMoney key={r.o.id} r={r} />)}</div>}
+
+    {loose.length > 0 && <div className="mt-8">
+      <h3 className="text-sm font-semibold text-gray-900">Purchases without an open order</h3>
+      <p className="mb-3 text-xs text-gray-500">Stock, components and services, not tied to an open customer order.</p>
+      <Section>
+        <DataTable rows={loose} rowTo={p => poPath(p)} exportName="purchases-without-order" cols={[
+          { key: "po_number", header: "PO#", render: p => <span className="font-semibold text-gray-900">{poLabel(p.po_number)}</span> },
+          { key: "supplier_name", header: "Supplier" },
+          { key: "outstanding", header: "Outstanding", align: "right", render: p => <span className={cn("font-medium", Number(p.overdue_amount) > 0 ? "text-rose-600" : "text-gray-900")}>{money(p.outstanding, p.currency)}</span> },
+          { key: "due", header: "Due", render: p => p.deposit_outstanding > TOL && p.deposit_due_date ? dateShort(p.deposit_due_date) : p.balance_due_date ? dateShort(p.balance_due_date) : <span className="text-gray-400">not set</span> },
+          { key: "act", header: "", render: p => <PayLink to={poPath(p, "/payment")} label="Payment" /> },
         ]} />
-    </Section>
+      </Section>
+    </div>}
   </>;
 }
 
-function SummaryCard({ label, value, hint, tone, onClick, active }: { label: string; value: React.ReactNode; hint?: string; tone?: "bad" | "warn"; onClick?: () => void; active?: boolean }) {
+const PayLink = ({ to, label }: { to: string; label: string }) =>
+  <Link to={to} className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-700 hover:border-indigo-300 hover:text-indigo-600"><Receipt className="h-3.5 w-3.5" />{label}</Link>;
+
+const MoneyRow = ({ k, amount, cur, state, note }: { k: string; amount: number; cur: string; state: Part; note?: React.ReactNode }) =>
+  <div className="flex items-center gap-3 py-0.5 text-sm">
+    <span className="w-16 text-gray-500">{k}</span>
+    <span className="w-28 text-right font-medium tabular-nums text-gray-900">{state === "none" ? "–" : money(amount, cur)}</span>
+    <PartPill s={state} />{note && <span className="text-xs text-gray-500">{note}</span>}
+  </div>;
+
+/** "PO 25031", but not "PO PO-26169" */
+const poLabel = (n: string) => /^po/i.test(n) ? n : `PO ${n}`;
+
+const lateBy = (d?: string | null) => d ? days(Math.round((Date.parse(today()) - Date.parse(d)) / 864e5)) : "";
+
+function OrderMoney({ r }: { r: any }) {
+  const { o, c, ps, next } = r; const cur = o.currency;
+  const who = next ? next.party === "customer" ? "Customer" : next.party === "factory" ? "Factory" : (next.assignee_name ?? "Us") : null;
+  return <div className={cn("overflow-hidden rounded-xl border border-gray-200/80 bg-white shadow-sm", r.overdue ? "border-l-[3px] border-l-rose-500" : r.pass && "border-l-[3px] border-l-amber-400")}>
+    <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-2.5">
+      <Link to={orderPath(o)} className="font-semibold text-indigo-600 hover:underline">PI {o.pi_number}</Link>
+      <span className="text-gray-700">{o.customer_name}</span><StatusPill status={o.status} />
+      <span className="ml-auto text-xs text-gray-500">{o.order_type} · {cur}</span>
+    </div>
+    <div className="grid md:grid-cols-2">
+      <div className="px-4 py-3">
+        <div className="mb-1.5 flex justify-between text-[11px] font-semibold uppercase tracking-wide text-gray-500">Customer<span className="font-medium normal-case tracking-normal text-gray-400">{money(o.total_receivable, cur, 0)} total</span></div>
+        <MoneyRow k="Deposit" amount={c.dep} cur={cur} state={c.deposit}
+          note={c.deposit === "late" ? `${lateBy(o.deposit_due_date)} late` : c.deposit === "open" ? (o.deposit_due_date ? `due ${dateShort(o.deposit_due_date)}` : "no due date") : undefined} />
+        <MoneyRow k="Balance" amount={c.bal} cur={cur} state={c.balance}
+          note={c.balance === "late" ? `${lateBy(o.balance_due_date)} late` : c.balance === "open" ? (o.balance_due_date ? `due ${dateShort(o.balance_due_date)}` : "no due date") : undefined} />
+      </div>
+      <div className="border-t border-gray-100 px-4 py-3 md:border-l md:border-t-0">
+        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Factory</div>
+        {ps.length === 0 ? <div className="py-1 text-sm italic text-gray-400">No PO yet</div> : ps.map((p: any) => <div key={p.purchase_order_id} className="mb-1.5 last:mb-0">
+          <div className="text-xs text-gray-700"><Link to={poPath(p)} className="font-semibold text-indigo-600 hover:underline">{poLabel(p.po_number)}</Link> · {p.supplier_name}
+            {p.shared_with && <span className="ml-1.5 text-violet-600">shared with PI {p.shared_with}</span>}</div>
+          <MoneyRow k="Deposit" amount={Number(p.deposit_due)} cur={p.currency} state={p.deposit_state}
+            note={p.deposit_state === "late" ? `${lateBy(p.deposit_due_date)} late` : undefined} />
+          <MoneyRow k="Balance" amount={Number(p.payable) - Number(p.deposit_due)} cur={p.currency} state={p.balance_state}
+            note={p.balance_state === "late" ? `${lateBy(p.balance_due_date)} late` : undefined} />
+        </div>)}
+      </div>
+    </div>
+    <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 bg-gray-50/70 px-4 py-2 text-sm">
+      {next ? <>
+        <span className="text-gray-600">Next: <span className="font-medium text-gray-900">{next.label}</span></span>
+        <Pill tone={next.party === "customer" ? "red" : next.party === "factory" ? "sky" : "blue"}>{who}</Pill>
+        {next.due_date && <span className={cn("text-xs", next.state === "late" ? "font-semibold text-rose-600" : "text-gray-500")}>{next.state === "late" ? `${lateBy(next.due_date)} late` : `due ${dateShort(next.due_date)}`}</span>}
+      </> : <span className="text-xs text-gray-500">No money step open</span>}
+      <div className="ml-auto flex gap-1.5">
+        {Number(o.outstanding) > TOL && <PayLink to={orderPath(o, "/payment")} label="Payment" />}
+        {ps.filter((p: any) => Number(p.outstanding) > TOL).map((p: any) => <PayLink key={p.purchase_order_id} to={poPath(p, "/payment")} label={`Pay ${poLabel(p.po_number)}`} />)}
+      </div>
+    </div>
+  </div>;
+}
+
+function SummaryCard({ label, value, hint, tone, onClick, active }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "bad" | "warn"; onClick?: () => void; active?: boolean }) {
   const Tag = onClick ? "button" : "div";
   return <Tag onClick={onClick} className={cn("rounded-xl border bg-white px-5 py-4 text-left shadow-sm transition-colors", onClick && "hover:border-gray-300", active ? "border-indigo-400 ring-1 ring-indigo-200" : "border-gray-200/80")}>
     <div className="text-xs font-medium text-gray-500">{label}</div>
@@ -112,9 +187,6 @@ function SummaryCard({ label, value, hint, tone, onClick, active }: { label: str
     {hint && <div className="mt-1 text-xs text-gray-500">{hint}</div>}
   </Tag>;
 }
-
-export const ToReceive = () => <OpenItems direction="in" />;
-export const ToPay = () => <OpenItems direction="out" />;
 
 export function Ledger() {
   const nav = useNav(); const q = useQuery(); const dir = q.get("direction") ?? "";
