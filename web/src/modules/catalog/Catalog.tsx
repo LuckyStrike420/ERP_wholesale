@@ -15,6 +15,7 @@ import { findSimilar } from "@/app/duplicates";
 import { similarWarning } from "@/modules/parties/Parties";
 import { RecipeSection } from "@/modules/stock/Assembly";
 import { ProductPrices } from "./ProductPrices";
+import { ProductPackaging } from "./ProductPackaging";
 
 const TYPES = ["EXW", "FOB"] as const;
 
@@ -107,7 +108,7 @@ export function ProductForm() {
             <thead><tr className="border-b text-left text-gray-500"><th className="px-3 py-1.5">PI</th><th className="px-3 py-1.5">Customer</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5 text-right">Margin now</th><th className="px-3 py-1.5 text-right">Margin after</th></tr></thead>
             <tbody>{preview.map((x, i) => <tr key={i} className="border-b last:border-0"><td className="px-3 py-1.5">{x.pi_number ?? "draft"}</td><td className="px-3 py-1.5">{x.customer_name}</td><td className="px-3 py-1.5">{x.status}</td>
               <td className="px-3 py-1.5 text-right tabular-nums">{money(x.margin_before, x.type === "FOB" ? "USD" : "EUR")}</td><td className="px-3 py-1.5 text-right font-semibold tabular-nums">{money(x.margin_after, x.type === "FOB" ? "USD" : "EUR")}</td></tr>)}</tbody></table></div></div> } };
-    }}>{row ? <ProductPrices product={row} /> : null}</FormPage>;
+    }}>{row ? <><ProductPackaging product={row} /><ProductPrices product={row} /></> : null}</FormPage>;
 }
 
 // ---------------- price agreements ----------------
