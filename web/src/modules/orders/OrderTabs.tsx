@@ -9,9 +9,8 @@ import { BlockGrid, CustomizeButton, useLayout, type Block } from "@/app/Layout"
 import { BASE, useNav, useQuery } from "@/app/router";
 import { useRows } from "@/app/store";
 import { KV, Section } from "@/app/ui";
-import { date, money, qty } from "@/app/format";
+import { date, money } from "@/app/format";
 import { cn } from "@/lib/utils";
-import { calc } from "@/modules/documents/ShippingDocument";
 
 export type Tab = "shipping" | "money" | "documents" | "notes" | "history";
 const LABEL: Record<Tab, string> = { shipping: "Shipping", money: "Money", documents: "Documents", notes: "Tasks & notes", history: "History" };
@@ -85,25 +84,3 @@ export function MoneySummary({ o, lines, costs, onDetails }: { o: any; lines: an
   </Section>;
 }
 
-/** Shipping: cartons, weight and volume worked out from the products' carton data (the packing list can change them) */
-export function PackingSummary({ lines, products, shipment }: { lines: any[]; products: any[]; shipment: any }) {
-  const rows = lines.filter(l => Number(l.qty) > 0).map(l => {
-    const p = products.find(x => x.id === l.product_id) ?? {};
-    return { name: p.name ?? "?", qty: Number(l.qty), c: calc({ qty: l.qty, units_per_carton: p.units_per_carton, net_kg_carton: p.carton_net_kg, gross_kg_carton: p.carton_weight_kg,
-      length_cm: p.carton_length_cm, width_cm: p.carton_width_cm, height_cm: p.carton_height_cm }) };
-  });
-  const sum = (k: "cartons" | "gross_kg" | "cbm") => rows.every(r => r.c[k] != null) ? rows.reduce((a, r) => a + (r.c[k] ?? 0), 0) : null;
-  const n = (v: number | null, dp: number) => v == null ? <span className="text-gray-400">?</span> : v.toLocaleString("en-US", { maximumFractionDigits: dp });
-  return <Section title="Packing" sub="From the carton data of the products. A packing list can change any number.">
-    {!rows.length ? <p className="px-5 py-6 text-sm text-gray-500">No order lines yet.</p> :
-      <table className="w-full text-sm"><thead><tr className="border-b border-gray-100 text-left text-xs text-gray-500">
-        <th className="px-5 py-2 font-medium">Product</th><th className="px-2 py-2 text-right font-medium">Qty</th><th className="px-2 py-2 text-right font-medium">Cartons</th>
-        <th className="px-2 py-2 text-right font-medium">Gross kg</th><th className="px-5 py-2 text-right font-medium">CBM</th></tr></thead>
-        <tbody className="divide-y divide-gray-50">{rows.map((r, i) => <tr key={i}><td className="px-5 py-2 text-gray-900">{r.name}</td><td className="px-2 py-2 text-right tabular-nums">{qty(r.qty)}</td>
-          <td className="px-2 py-2 text-right tabular-nums">{n(r.c.cartons, 0)}</td><td className="px-2 py-2 text-right tabular-nums">{n(r.c.gross_kg, 1)}</td><td className="px-5 py-2 text-right tabular-nums">{n(r.c.cbm, 3)}</td></tr>)}</tbody>
-        <tfoot><tr className="border-t border-gray-200 font-semibold text-gray-900"><td className="px-5 py-2">Total{shipment?.pallets != null && <span className="ml-2 font-normal text-gray-500">· {shipment.pallets} pallet{shipment.pallets === 1 ? "" : "s"}</span>}</td>
-          <td className="px-2 py-2 text-right tabular-nums">{qty(rows.reduce((a, r) => a + r.qty, 0))}</td><td className="px-2 py-2 text-right tabular-nums">{n(sum("cartons"), 0)}</td>
-          <td className="px-2 py-2 text-right tabular-nums">{n(sum("gross_kg"), 1)}</td><td className="px-5 py-2 text-right tabular-nums">{n(sum("cbm"), 3)}</td></tr></tfoot></table>}
-    {rows.some(r => r.c.cartons == null || r.c.cbm == null) && <p className="border-t border-gray-100 px-5 py-2.5 text-xs text-gray-500">"?" = the product has no carton data yet (pieces per carton, size, weight). Add it on the product.</p>}
-  </Section>;
-}
