@@ -82,12 +82,13 @@ export function cmrGoods(lines: Line[], o: { pi: string | null; tareKg: number }
   const rows: GoodsRow[] = [];
   const kg = (xs: { l: Line; p: Pack }[]) => sum(xs.map(x => row(x.p, n(x.l.units_per_carton)).gross));
   const m3 = (xs: { l: Line; p: Pack }[]) => { const v = sum(xs.map(x => row(x.p, n(x.l.units_per_carton)).cbm)); return v == null ? null : r3(v); };
-  let no = 0;
+  // a mixed pallet keeps the number typed on the order page (it is on the label and the packing list); whole pallets follow the highest
+  let no = mixedNos.length ? mixedNos[mixedNos.length - 1] : 0;
   for (const pn of mixedNos) {
     const on = all.filter(x => x.p.kind === "package" && x.p.pallet_no === pn);
     const byLine = lines.filter(l => on.some(x => x.l === l));
     const goods = kg(on);
-    rows.push({ marks: mark(`Pallet ${++no} of ${total}`), packages: 1, packing: "Pallet (mixed)", statistical: "",
+    rows.push({ marks: mark(`Pallet ${pn} of ${total}`), packages: 1, packing: "Pallet (mixed)", statistical: "",
       nature: [`Mixed pallet, ${pcs(on.map(x => x.p))} pcs`, ...byLine.map(l => { const ps = on.filter(x => x.l === l).map(x => x.p);
         return `· ${product(l)}: ${pcs(ps)} pcs, ${ps.map(part).join(" + ")}`; })].join("\n"),
       gross_kg: goods == null ? null : r2(goods + o.tareKg), cbm: m3(on) });

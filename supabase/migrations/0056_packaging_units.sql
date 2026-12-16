@@ -125,6 +125,29 @@ create policy read_all on order_line_packing for select to authenticated using (
 create policy write_ops on order_line_packing for all to authenticated
   using ((select app_role()) in ('admin','operations')) with check ((select app_role()) in ('admin','operations'));
 create trigger audit after insert or update or delete on order_line_packing for each row execute function trg_audit();
+
+-- recycle bin: packing goes with its order line (or order) and comes back with it on restore.
+-- Removing one packing row on its own (✕ on the order page) does not fill the bin.
+create or replace function trg_recycle_packing() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('app.no_recycle', true), '') = 'on' then return old; end if;
+  if exists (select 1 from recycle_bin where batch = recycle_batch() and table_name = 'sales_order_lines' and row_id = old.sales_order_line_id) then
+    insert into recycle_bin (batch, table_name, row_id, row_data, label) values (recycle_batch(), 'order_line_packing', old.id, to_jsonb(old), 'Packing');
+  end if;
+  return old;
+end $$;
+create trigger recycle before delete on order_line_packing for each row execute function trg_recycle_packing();
+
+-- the tables a deleted order takes with it, parents first (restore goes in this order); was 0031
+create or replace function recycle_tables() returns text[] language sql immutable set search_path = public as $$
+  select array['sales_orders','sales_order_lines','order_line_packing','order_cost_lines','order_adjustments','approvals','tasks','record_notes','generated_documents','attachments','landed_costs']
+$$;
+revoke execute on function recycle_tables() from public;
+grant execute on function recycle_tables() to authenticated;
+revoke execute on function trg_recycle_packing() from public, authenticated;
+do $$ begin
+  if exists (select from pg_roles where rolname = 'anon') then revoke execute on function recycle_tables(), trg_recycle_packing() from anon; end if;
+end $$;
 do $$ begin
   if exists (select from pg_roles where rolname = 'anon') then revoke all on order_line_packing from anon; end if;
 end $$;
@@ -163,11 +186,11 @@ begin
           || coalesce(o.pi_number, 'draft-' || left(o.id::text, 8));
   select count(*) into n from generated_documents where doc_type = p_type and doc_number like base || '%';
   -- pallets from the packing: each mixed pallet once, plus every unit that is a pallet itself
-  select case when count(*) = 0 then null
-              else count(distinct k.pallet_no) + coalesce(sum(k.units) filter (where u.kind = 'pallet'), 0) end
+  -- packed in cartons with no pallet numbers counts 0: then the shipment's number stands
+  select nullif(count(distinct k.pallet_no) + coalesce(sum(k.units) filter (where u.kind = 'pallet'), 0), 0)
     into pallets
     from order_line_packing k join sales_order_lines l on l.id = k.sales_order_line_id join packaging_unit_names u on u.name = k.name
-   where l.sales_order_id = p_order;
+   where l.sales_order_id = p_order and l.quantity - l.quantity_cancelled > 0;
   taking := place_line((select value from app_settings where key = 'warehouse_address'), null);
   select jsonb_build_object(
     'doc_type', p_type,
@@ -196,7 +219,8 @@ begin
       'destination_country', country_name(c.country))
       -- the CMR boxes that can be filled from the order
       || case when p_type = 'cmr' then jsonb_build_object(
-      'place_of_delivery', coalesce(nullif(trim(o.delivery_place), ''), place_line(c.address, country_name(c.country))),
+      -- EXW/FCA name our own warehouse as the place: the goods still go to the customer
+      'place_of_delivery', coalesce(case when terms in ('DAP','DDP') then nullif(trim(o.delivery_place), '') end, place_line(c.address, country_name(c.country))),
       'place_of_taking_over', taking,
       'established_in', split_part(taking, ', ', 1),
       'documents_attached', nullif(concat_ws(' · ',
@@ -204,7 +228,7 @@ begin
           'Invoice ' || (select i.invoice_number from invoices i where i.sales_order_id = o.id order by i.invoice_date desc nulls last limit 1)), ''),
       'sender_instructions', concat_ws(' ', terms, nullif(o.delivery_place, '')),
       'carriage', case when terms in ('DAP','DDP') then 'paid' else 'forward' end,
-      'pallet_tare_kg', coalesce(nullif(trim((select value from app_settings where key = 'pallet_tare_kg')), '')::numeric, 20))
+      'pallet_tare_kg', coalesce((select case when trim(value) ~ '^[0-9]+([.,][0-9]+)?$' then replace(trim(value), ',', '.')::numeric end from app_settings where key = 'pallet_tare_kg'), 20))
       else '{}'::jsonb end,
     'lines', coalesce((
       select jsonb_agg(jsonb_build_object(

@@ -93,3 +93,35 @@ test('draft_document for a CMR', async () => {
   assert.equal(d.header.carriage, 'paid');
   await db.query(`insert into generated_documents (doc_type, doc_number, sales_order_id, header, lines) values ('cmr', $1, $2, $3, '[]')`, [d.doc_number, o, d.header]);
 });
+
+// ---------------- final review fixes ----------------
+test('packed in cartons without pallet numbers: the shipment pallets stand', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  const o = await mkOrder(db, { pi: 'P3', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 64, price: 10 }] });
+  const l = (await one<any>(db, `select id from sales_order_lines where sales_order_id = $1`, [o])).id;
+  await db.query(`update products set units_per_carton = 32 where id = $1`, [s.fixed]);
+  await db.query(`insert into order_line_packing (sales_order_line_id, name, units, pieces) values ($1, 'Master carton', 2, 32)`, [l]);
+  const sh = (await one<any>(db, `insert into shipments (pallets) values (4) returning id`)).id;
+  await db.query(`insert into shipment_orders (shipment_id, sales_order_id) values ($1, $2)`, [sh, o]);
+  assert.equal(num((await one<any>(db, `select draft_document($1, 'packing_list') as d`, [o])).d.header.pallets), 4);
+});
+
+test('a restored order line gets its packing back; removing one packing row does not fill the bin', async () => {
+  const db = await freshDb(); const { ls } = await packed(db);
+  await db.query(`delete from order_line_packing where id = (select id from order_line_packing where sales_order_line_id = $1 order by pieces limit 1)`, [ls[0].id]);
+  assert.equal((await all<any>(db, `select 1 from recycle_bin where table_name = 'order_line_packing'`)).length, 0);
+  const before = (await all<any>(db, `select id from order_line_packing where sales_order_line_id = $1`, [ls[0].id])).length;
+  await db.query(`delete from sales_order_lines where id = $1`, [ls[0].id]);
+  const b = (await one<any>(db, `select batch from recycle_bin where table_name = 'sales_order_lines' and row_id = $1`, [ls[0].id])).batch;
+  await db.query(`select restore_deleted($1)`, [b]);
+  assert.equal((await all<any>(db, `select 1 from order_line_packing where sales_order_line_id = $1`, [ls[0].id])).length, before);
+});
+
+test('CMR place of delivery: the customer address unless the terms deliver (DAP/DDP)', async () => {
+  const db = await freshDb(); const { s, o } = await packed(db);
+  await db.query(`update customers set address = 'str. Gheorghieni 15-17' || chr(10) || '050875 Bucuresti', country = 'RO' where id = $1`, [s.cust]);
+  await db.query(`update sales_orders set delivery_place = 'Wijk bij Duurstede' where id = $1`, [o]);
+  assert.equal((await one<any>(db, `select draft_document($1, 'cmr') as d`, [o])).d.header.place_of_delivery, '050875 Bucuresti, Romania');
+  await db.query(`update sales_orders set incoterm = 'DAP', delivery_place = 'Cluj-Napoca, Romania' where id = $1`, [o]);
+  assert.equal((await one<any>(db, `select draft_document($1, 'cmr') as d`, [o])).d.header.place_of_delivery, 'Cluj-Napoca, Romania');
+});

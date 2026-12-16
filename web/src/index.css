@@ -70,6 +70,7 @@
   /* the CMR: four copies, each exactly one A4 page with its own colour */
   html:has(.cmr-page), html:has(.cmr-page) * { page: doc; }
   .cmr-page { break-after: page; margin: 0 !important; }
+  .cmr-page:last-child { break-after: auto; }
   .print-doc { padding: 14mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body { background: white; }
   [data-sonner-toaster] { display: none !important; }

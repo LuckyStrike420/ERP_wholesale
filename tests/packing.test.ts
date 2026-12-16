@@ -75,3 +75,13 @@ test('packingSummary: the grey line under a packing list row', async () => {
   assert.equal(packingSummary({ packing: [mc(1, 32, { pallet_no: 2 }), mc(1, 8)] }), '1 × Master carton (32 pcs) + 1 × Master carton (8 pcs, opened) · pallet 2');
   assert.equal(packingSummary({ packing: [] }), '');
 });
+
+test('cmrGoods: mixed pallets keep the number typed on the order page; whole pallets come after the highest', async () => {
+  const { cmrGoods } = await import('../web/src/modules/documents/packing.ts');
+  const lp = { name: 'Low pallet', kind: 'pallet', units: 1, pieces: 144, pallet_no: null, unit_pieces: 144, net_kg: null, gross_kg: 115, length_cm: null, width_cm: null, height_cm: null } as Pack;
+  const rows = cmrGoods([
+    { description: 'A', qty: 64, units_per_carton: 32, packing: [mc(1, 32, { pallet_no: 2 }), mc(1, 32, { pallet_no: 5 })] },
+    { description: 'B', qty: 144, packing: [lp] },
+  ], { pi: '1', tareKg: 20 });
+  assert.deepEqual(rows.map(r => r.marks), ['PI 1\nPallet 2 of 3', 'PI 1\nPallet 5 of 3', 'PI 1\nPallet 6 of 3']);
+});

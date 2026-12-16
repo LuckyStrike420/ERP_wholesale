@@ -52,7 +52,8 @@ export function OrderPacking({ o, lines, products, shipment }: { o: any; lines: 
     return { l, p, mine, line, c: calc(line), packed: packLine(line) };
   });
   const sum = (k: "cartons" | "gross_kg" | "cbm") => view.every(v => v.c[k] != null) ? view.reduce((a, v) => a + (v.c[k] ?? 0), 0) : null;
-  const palletCount = rows.length ? pallets.length + view.reduce((a, v) => a + v.packed.pallets, 0) : shipment?.pallets ?? null;
+  // packed in cartons without pallet numbers counts 0: then the shipment's number stands, as on the documents
+  const palletCount = (pallets.length + view.reduce((a, v) => a + v.packed.pallets, 0)) || (shipment?.pallets ?? null);
 
   const upd = (id: string, patch: Record<string, any>) => save(() => db.update("order_line_packing", { id }, patch));
   const nextSort = (lineId: string) => Math.max(0, ...rows.filter(r => r.sales_order_line_id === lineId).map(r => r.sort)) + 1;
