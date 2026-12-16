@@ -4,7 +4,7 @@
 import { addressFields } from "@/app/countries";
 import { Pencil, Plus } from "lucide-react";
 import { useApp, useRows } from "@/app/store";
-import { Link, useParams } from "@/app/router";
+import { Link, useNav, useParams, useQuery } from "@/app/router";
 import { bySlug, customerPath, orderPath, poPath, supplierPath } from "@/app/paths";
 import { DataTable, FormPage, KV, LinkButton, Loading, NotFound, PageHeader, PaymentPill, Section, Stat, StatusPill, type Field } from "@/app/ui";
 import { date, money, pct, termText } from "@/app/format";
@@ -16,6 +16,8 @@ import { BlockGrid, CustomizeButton, useLayout } from "@/app/Layout";
 import { findSimilar } from "@/app/duplicates";
 import type { ReactNode } from "react";
 import { INCOTERMS, INCOTERM_OPTIONS, incotermHint } from "@/modules/orders/incoterms";
+import { CustomerPrices } from "./CustomerPrices";
+import { cn } from "@/lib/utils";
 
 /** "a similar customer already exists" with links, shown on the form before a new one is saved */
 export const similarWarning = (kind: string, sims: { name: string }[], pathOf: (x: { name: string }) => string, go: () => Promise<any>) => ({ confirm: {
@@ -55,6 +57,8 @@ export function CustomerDetail() {
   const rec = c ? { type: "customer" as const, id: c.id, label: c.name, path: customerPath(c), sub: c.country ?? undefined } : null;
   useRecord(rec);
   const lay = useLayout("customer");
+  const q = useQuery(); const nav = useNav();
+  const tab: "overview" | "prices" = q.get("tab") === "prices" ? "prices" : "overview";
   if (!c) return loading ? <Loading /> : <NotFound what="Customer" back={{ to: "/customers", label: "All customers" }} />;
   const cur = [c.eur, c.usd].filter(Boolean);
   const last = orders.find(o => o.status !== "cancelled");
@@ -62,8 +66,14 @@ export function CustomerDetail() {
   return <>
     <PageHeader back={{ to: "/customers", label: "Customers" }} title={c.name} sub={[c.country, c.contact_name, c.email].filter(Boolean).join(" · ") || undefined}>
       <LinkButton to={`/orders/new`} variant="outline"><Plus />New order</LinkButton>
-      <LinkButton to={customerPath(c, "/edit")} variant="outline"><Pencil />Edit</LinkButton><CustomizeButton lay={lay} /></PageHeader>
-    <BlockGrid lay={lay} blocks={[
+      <LinkButton to={customerPath(c, "/edit")} variant="outline"><Pencil />Edit</LinkButton>{tab === "overview" && <CustomizeButton lay={lay} />}</PageHeader>
+    <nav role="tablist" aria-label="Customer sections" className="mb-5 flex gap-1 overflow-x-auto border-b border-gray-200">
+      {(["overview", "prices"] as const).map(t => <button key={t} type="button" role="tab" aria-selected={tab === t}
+        onClick={() => nav(customerPath(c) + (t === "prices" ? "?tab=prices" : ""), { replace: true })}
+        className={cn("relative -mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-medium transition-colors",
+          tab === t ? "border-indigo-600 text-indigo-700" : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-900")}>{t === "overview" ? "Overview" : "Prices"}</button>)}
+    </nav>
+    {tab === "prices" ? <CustomerPrices customer={c} /> : <BlockGrid lay={lay} blocks={[
       { id: "stats", title: "Key figures", node: <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
       {cur.map(x => <Stat key={x.currency} label={`Open ${x.currency}`} value={money(x.outstanding, x.currency)} tone={Number(x.overdue) > 0 ? "bad" : undefined} hint={Number(x.overdue) > 0 ? `${money(x.overdue, x.currency)} overdue` : `${x.open_orders} open order(s)`} />)}
       {!cur.length && <Stat label="Open" value="–" hint="no orders yet" />}
@@ -84,7 +94,7 @@ export function CustomerDetail() {
     </Section> },
       { id: "tasks", title: "Tasks", size: "half", node: <TasksSection eq={{ customer_id: c.id }} hide={["customer"]} newLink={newTaskPath({ customer: slug, back: customerPath(c) })} /> },
       { id: "documents", title: "Documents", size: "half", node: <DocumentsSection entity="customers" id={c.id} /> },
-    ]} />
+    ]} />}
   </>;
 }
 
