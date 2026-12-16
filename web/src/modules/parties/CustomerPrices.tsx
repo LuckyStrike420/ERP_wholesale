@@ -38,7 +38,7 @@ export function MarginCell({ margin, marginPct, cur }: { margin: any; marginPct:
 }
 
 /** an input that saves on blur or Enter, only when the value changed */
-function PriceInput({ value, placeholder, onSave, label }: { value: any; placeholder: string; onSave: (v: number | null) => void; label: string }) {
+function PriceInput({ value, placeholder, onSave, label }: { value: any; placeholder: string; onSave: (v: number | null) => unknown; label: string }) {
   const shown = value == null ? "" : Number(value).toFixed(2);
   return <input key={shown} defaultValue={shown} placeholder={placeholder} aria-label={label} inputMode="decimal"
     className="w-24 rounded-md border border-transparent bg-gray-50 px-2 py-1 text-right tabular-nums placeholder:text-gray-400 hover:border-gray-200 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-100 placeholder-shown:border-dashed placeholder-shown:border-gray-300 placeholder-shown:bg-white"
@@ -47,12 +47,13 @@ function PriceInput({ value, placeholder, onSave, label }: { value: any; placeho
       const v = parsePrice(e.target.value);
       if (v === undefined) { toast.error(`"${e.target.value}" is not a price`); e.target.value = shown; return; }
       if ((v == null ? "" : v.toFixed(2)) === shown) return;
-      onSave(v);
+      const el = e.target;
+      void Promise.resolve(onSave(v)).then(r => { if (r === false) el.value = shown; });   // not saved: show what is stored
     }} />;
 }
 
 export function CustomerPrices({ customer }: { customer: any }) {
-  const { db, run } = useApp();
+  const { db, save } = useApp();
   const rows = useRows("v_customer_prices", { eq: { customer_id: customer.id } }).rows;
   const products = useRows("products", { order: [["name", "asc"]] }).rows;
   const [added, setAdded] = useState<string[]>([]);       // products added on screen, no price typed yet
@@ -60,8 +61,8 @@ export function CustomerPrices({ customer }: { customer: any }) {
   const [tierFor, setTierFor] = useState<string | null>(null);
 
   const set = (product: string, t: T, moq: number | null, price: number | null, agreed: number | null) =>
-    run(() => db.rpc("set_customer_price", { p_customer: customer.id, p_product: product, p_order_type: t, p_moq: moq, p_sale_price: price, p_agreed_cost: agreed }));
-  const remove = (id: string) => run(() => db.rpc("remove_customer_price", { p_id: id }));
+    save(() => db.rpc("set_customer_price", { p_customer: customer.id, p_product: product, p_order_type: t, p_moq: moq, p_sale_price: price, p_agreed_cost: agreed }));
+  const remove = (id: string) => save(() => db.rpc("remove_customer_price", { p_id: id }));
 
   const productIds = [...new Set([...rows.map(r => r.product_id), ...added])];
   const prods = products.filter(p => productIds.includes(p.id));
@@ -72,7 +73,7 @@ export function CustomerPrices({ customer }: { customer: any }) {
     const std = r?.standard_price ?? (t === "EXW" ? p.sale_price_exw : p.sale_price_fob);
     return <div className="flex flex-col items-end">
       <PriceInput value={r?.sale_price} placeholder={`add ${CUR[t].sym}`} label={`${p.name} customer price ${CUR[t].code}`}
-        onSave={v => v == null ? (r && remove(r.id)) : set(p.id, t, null, v, r?.agreed_cost ?? null)} />
+        onSave={v => v == null ? (r ? remove(r.id) : undefined) : set(p.id, t, null, v, r?.agreed_cost ?? null)} />
       {r && std != null && Number(std) > 0 && <span className="mt-0.5 text-[11px] text-gray-500">
         {Number(r.sale_price) < Number(std) ? "−" : "+"}{Math.abs((Number(r.sale_price) - Number(std)) / Number(std) * 100).toFixed(1)}% vs std</span>}
     </div>;
@@ -135,7 +136,7 @@ export function CustomerPrices({ customer }: { customer: any }) {
             {r.order_type === "FOB" ? <>{tierCells(p, "FOB", r)}{blank}</> : <>{blank}{tierCells(p, "EXW", r)}</>}
             <td className="px-2"><button type="button" aria-label={`Remove price from ${r.moq} pcs`} className="text-gray-400 hover:text-rose-600" onClick={() => remove(r.id)}><X className="h-4 w-4" /></button></td>
           </tr>)}
-          {tierFor === p.id && <TierForm onCancel={() => setTierFor(null)} onSave={async (t, moq, price) => { await set(p.id, t, moq, price, null); setTierFor(null); }} />}
+          {tierFor === p.id && <TierForm onCancel={() => setTierFor(null)} onSave={async (t, moq, price) => { if (await set(p.id, t, moq, price, null) !== false) setTierFor(null); }} />}
         </ProductRows>)}
         {!prods.length && !picking && <tr><td colSpan={10} className="px-3 py-8 text-center text-gray-500">No agreed prices yet. Orders for this customer use the standard prices.</td></tr>}
         {picking && <tr className="bg-gray-50"><td colSpan={10} className="px-3 py-2"><div className="flex items-center gap-2">

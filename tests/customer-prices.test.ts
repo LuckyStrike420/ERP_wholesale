@@ -86,14 +86,16 @@ test('price change on an unused agreement updates in place', async () => {
   assert.deepEqual(rows.map(r => num(r.sale_price)), [8.5]);
 });
 
-test('price change on a used agreement closes the old row', async () => {
+test('price change on a used agreement keeps the old row for its orders', async () => {
   const db = await freshDb(); const s = await seed(db);
   const a = await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.34, 7.49);
   const o = await mkOrder(db, { pi: 'F1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 8.34 }] });
   const b = await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.5, 7.49);
   assert.notEqual(a, b);
-  const old = await one<any>(db, `select valid_to::text v from price_agreements where id = $1`, [a]);
-  assert.equal(old.v, '2026-11-09');
+  const old = await one<any>(db, `select superseded_at is not null s, valid_to from price_agreements where id = $1`, [a]);
+  assert.deepEqual([old.s, old.valid_to], [true, null]);
+  const sug = await one<any>(db, `select sale_price from suggest_sale_price($1,$2,'FOB','2026-11-10',10)`, [s.fixed, s.cust]);
+  assert.equal(num(sug.sale_price), 8.5);
   const l = await one<any>(db, `select unit_cost, cost_source from v_order_lines where sales_order_id = $1`, [o]);
   assert.deepEqual([num(l.unit_cost), l.cost_source], [7.49, 'agreement']);
   assert.deepEqual((await prices(db, s.cust)).map(r => num(r.sale_price)), [8.5]);
@@ -135,4 +137,46 @@ test('access', async () => {
     has_function_privilege('authenticated','remove_customer_price(uuid)','execute') d,
     has_function_privilege('authenticated','fold_standard_agreements()','execute') e`);
   assert.deepEqual([r.a, r.b, r.c, r.d, r.e], [true, true, true, true, false]);
+});
+
+test('an order dated today keeps its agreed cost when the price changes', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.34, 7.49);
+  const o = await mkOrder(db, { pi: 'T1', type: 'FOB', customer: s.cust, poDate: '2026-11-10', lines: [{ product: s.fixed, qty: 10, price: 8.34 }] });
+  await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.5, 7.49);
+  const l = await one<any>(db, `select unit_cost, cost_source from v_order_lines where sales_order_id = $1`, [o]);
+  assert.deepEqual([num(l.unit_cost), l.cost_source], [7.49, 'agreement']);
+  // an order dated before the change, at the new price, finds the agreed cost too
+  const o2 = await mkOrder(db, { pi: 'T2', type: 'FOB', customer: s.cust, poDate: '2026-11-01', lines: [{ product: s.fixed, qty: 10, price: 8.5 }] });
+  const l2 = await one<any>(db, `select unit_cost, cost_source from v_order_lines where sales_order_id = $1`, [o2]);
+  assert.deepEqual([num(l2.unit_cost), l2.cost_source], [7.49, 'agreement']);
+});
+
+test('a second change on the same day, after the new price was used, works', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.34, 7.49);
+  await mkOrder(db, { pi: 'S1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 8.34 }] });
+  await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.5, 7.49);
+  const o = await mkOrder(db, { pi: 'S2', type: 'FOB', customer: s.cust, poDate: '2026-11-10', lines: [{ product: s.fixed, qty: 10, price: 8.5 }] });
+  const c = await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.55, 7.49);
+  assert.deepEqual((await prices(db, s.cust)).map(r => num(r.sale_price)), [8.55]);
+  await db.query(`select remove_customer_price($1)`, [c]);
+  assert.equal((await prices(db, s.cust)).length, 0);
+  const l = await one<any>(db, `select unit_cost from v_order_lines where sales_order_id = $1`, [o]);
+  assert.equal(num(l.unit_cost), 7.49);
+});
+
+test('changing back to an earlier price reuses its old row', async () => {
+  const db = await freshDb(); const s = await seed(db);
+  const a = await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.34, 7.49);
+  await mkOrder(db, { pi: 'R1', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 8.34 }] });
+  const b = await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.5, 7.49);
+  await mkOrder(db, { pi: 'R2', type: 'FOB', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 8.5 }] });
+  assert.equal(await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.34, 7.49), a);
+  const rows = await all<any>(db, `select id, superseded_at is null cur from price_agreements where customer_id = $1 order by sale_price`, [s.cust]);
+  assert.deepEqual(rows.map(r => [r.id, r.cur]), [[a, true], [b, false]]);
+  // a removed, unused price that comes back while an old row exists for it
+  await db.query(`select remove_customer_price($1)`, [a]);
+  assert.equal((await prices(db, s.cust)).length, 0);
+  assert.equal(await setPrice(db, s.cust, s.fixed, 'FOB', null, 8.5, 7.49), b);
 });
