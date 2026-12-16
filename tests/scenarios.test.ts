@@ -23,13 +23,12 @@ test('cost price priority: override > batch > agreement > product rule', async (
   const batch = (await one<any>(db, `insert into batches (batch_number) values ('B1') returning id`)).id;
   const bi = (await one<any>(db, `insert into batch_items (batch_id, product_id, qty_received, cost_basis) values ($1,$2,100,8) returning id`, [batch, s.share])).id;
   await db.query(`insert into price_agreements (product_id, customer_id, order_type, sale_price, agreed_cost) values ($1,$2,'EXW',20,12)`, [s.share, s.cust]);
-  await db.query(`insert into price_agreements (product_id, customer_id, order_type, sale_price, agreed_cost) values ($1,null,'EXW',20,13)`, [s.share]);
   const c = async (cust: string, batchItem: string | null, override: number | null, type = 'EXW', date = '2026-10-01') =>
     one<any>(db, `select * from calc_unit_cost($1,$2,$3,20,$4,$5,$6)`, [s.share, cust, type, batchItem, override, date]);
   assert.deepEqual([num((await c(s.cust, bi, 7)).unit_cost), (await c(s.cust, bi, 7)).cost_source], [7, 'override']);
   assert.deepEqual([num((await c(s.cust, bi, null)).unit_cost), (await c(s.cust, bi, null)).cost_source], [8, 'batch']);
   assert.deepEqual([num((await c(s.cust, null, null)).unit_cost), (await c(s.cust, null, null)).cost_source], [12, 'agreement']);
-  assert.equal(num((await c(s.cust2, null, null)).unit_cost), 13);                    // standard agreement for other customers
+  assert.equal(num((await c(s.cust2, null, null)).unit_cost), 14.97);                 // other customers: the product rule
   assert.equal((await c(s.cust, bi, null, 'FOB')).cost_source, 'product_rule');       // batch cost applies to EXW only
   // an expired agreement no longer applies on the order date
   await db.query(`update price_agreements set valid_to = '2026-06-30'`);

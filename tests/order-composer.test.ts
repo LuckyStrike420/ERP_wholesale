@@ -3,19 +3,18 @@ import assert from 'node:assert/strict';
 import { freshDb, one, all } from './db.ts';
 import { seed, mkOrder, order, num } from './fixtures.ts';
 
-test('sale price suggestion: customer agreement, then quantity break, then standard, then product price', async () => {
+test('sale price suggestion: customer agreement, then quantity break, then product price', async () => {
   const db = await freshDb(); const s = await seed(db);
   const sug = async (cust: string, qty: number) => (await all<any>(db, `select * from suggest_sale_price($1,$2,'EXW','2026-11-01',$3)`, [s.fixed, cust, qty]))[0];
   assert.equal(await sug(s.cust, 10), undefined);                                         // nothing known: no suggestion
   await db.query(`update products set sale_price_exw = 12 where id = $1`, [s.fixed]);
   assert.deepEqual([num((await sug(s.cust, 10)).sale_price), (await sug(s.cust, 10)).source], [12, 'product_price']);
-  await db.query(`insert into price_agreements (product_id, customer_id, order_type, sale_price) values ($1, null, 'EXW', 11)`, [s.fixed]);
-  assert.equal((await sug(s.cust, 10)).source, 'standard_agreement');
   await db.query(`insert into price_agreements (product_id, customer_id, order_type, sale_price) values ($1, $2, 'EXW', 10)`, [s.fixed, s.cust]);
   await db.query(`insert into price_agreements (product_id, customer_id, order_type, sale_price, moq) values ($1, $2, 'EXW', 9, 500)`, [s.fixed, s.cust]);
   assert.equal(num((await sug(s.cust, 100)).sale_price), 10);
   assert.equal(num((await sug(s.cust, 500)).sale_price), 9);                               // quantity break
-  assert.equal(num((await sug(s.cust2, 100)).sale_price), 11);                             // other customer: standard
+  assert.equal(num((await sug(s.cust2, 100)).sale_price), 12);                             // other customer: the product's standard price
+  assert.equal((await sug(s.cust, 10)).source, 'customer_agreement');
 });
 
 test('preview equals the saved order, and saves nothing', async () => {

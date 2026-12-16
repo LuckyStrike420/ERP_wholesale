@@ -77,9 +77,9 @@ test('OMS-026: overlapping agreements for the same product, customer, type and p
   await assert.rejects(ins(s.cust, 10, '2026-06-30', '2026-12-31'), /already covers/);       // one day overlap
   await assert.rejects(ins(s.cust, 10, null, null), /already covers/);                        // open-ended
   await ins(s.cust, 10, '2026-07-01', null);                                                  // follows directly
-  await ins(s.cust, 11, '2026-01-01', null);                                                  // other price
+  await ins(s.cust, 11, '2026-01-01', '2026-06-30');                                          // other price
   await ins(s.cust2, 10, '2026-01-01', null);                                                 // other customer
-  await ins(null, 10, '2026-01-01', null);                                                    // standard price
+  await assert.rejects(ins(null, 10, '2026-01-01', null));                                    // no agreements without a customer
   // editing an agreement does not collide with itself
   await db.query(`update price_agreements set agreed_cost = 6 where customer_id = $1 and sale_price = 10 and valid_from = '2026-01-01'`, [s.cust]);
 });
