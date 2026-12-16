@@ -17,10 +17,11 @@ import { ConfirmDialog, Loading, NotFound, Notice } from "@/app/ui";
 import { cn } from "@/lib/utils";
 import { date as fmtDate } from "@/app/format";
 import { useOrder } from "@/modules/orders/data";
-import { calc, defaultsFromLine, packingSummary } from "./packing";
+import { calc, cmrFromDraft, defaultsFromLine, packingSummary } from "./packing";
+import { CmrBody } from "./CmrDocument";
 
-export type DocType = "packing_list" | "delivery_note" | "proof_of_delivery" | "arrival_statement";
-export const DOC_LABEL: Record<DocType, string> = { packing_list: "Packing list", delivery_note: "Delivery note", proof_of_delivery: "Proof of delivery", arrival_statement: "Statement of arrival" };
+export type DocType = "packing_list" | "delivery_note" | "proof_of_delivery" | "arrival_statement" | "cmr";
+export const DOC_LABEL: Record<DocType, string> = { packing_list: "Packing list", delivery_note: "Delivery note", proof_of_delivery: "Proof of delivery", arrival_statement: "Statement of arrival", cmr: "CMR" };
 const isDocType = (t: string | null): t is DocType => !!t && t in DOC_LABEL;
 export const docPath = (o: { pi_number?: string | null; id: string }, number: string) => orderPath(o, `/documents/${encodeURIComponent(number)}`);
 
@@ -36,11 +37,11 @@ export { calc };
 const dims = (l: Line) => [l.length_cm, l.width_cm, l.height_cm].every(x => n(x) != null) ? `${fmt(l.length_cm, 1)}×${fmt(l.width_cm, 1)}×${fmt(l.height_cm, 1)}` : "";
 
 // ---------------- editable pieces of the page ----------------
-const field = "w-full min-w-0 rounded-sm bg-transparent px-0.5 outline-none transition-colors hover:bg-amber-50 focus:bg-amber-50 focus:ring-1 focus:ring-amber-300 print:px-0 print:hover:bg-transparent placeholder:text-gray-300 print:placeholder:text-transparent";
-function Ed({ value, onChange, placeholder, className, align, label }: { value: any; onChange: (v: string) => void; placeholder?: string; className?: string; align?: "right"; label?: string }) {
+export const field = "w-full min-w-0 rounded-sm bg-transparent px-0.5 outline-none transition-colors hover:bg-amber-50 focus:bg-amber-50 focus:ring-1 focus:ring-amber-300 print:px-0 print:hover:bg-transparent placeholder:text-gray-300 print:placeholder:text-transparent";
+export function Ed({ value, onChange, placeholder, className, align, label }: { value: any; onChange: (v: string) => void; placeholder?: string; className?: string; align?: "right"; label?: string }) {
   return <input aria-label={label ?? placeholder} value={value ?? ""} placeholder={placeholder} onChange={e => onChange(e.target.value)} className={cn(field, align === "right" && "text-right tabular-nums", className)} />;
 }
-function EdArea({ value, onChange, placeholder, className, label }: { value: any; onChange: (v: string) => void; placeholder?: string; className?: string; label?: string }) {
+export function EdArea({ value, onChange, placeholder, className, label }: { value: any; onChange: (v: string) => void; placeholder?: string; className?: string; label?: string }) {
   const rows = Math.max(1, String(value ?? "").split("\n").length);
   return <textarea aria-label={label ?? placeholder} value={value ?? ""} placeholder={placeholder} rows={rows} onChange={e => onChange(e.target.value)} className={cn(field, "block resize-none overflow-hidden", className)} />;
 }
@@ -68,7 +69,9 @@ export function ShippingDocumentNew() {
   useEffect(() => {
     if (!o) return;
     db.rpc<any>("draft_document", { p_order: o.id, p_type: type })
-      .then(d => setDraft({ doc_type: type, doc_number: d.doc_number, doc_date: d.doc_date, shipment_id: d.shipment_id, header: d.header ?? {}, lines: d.lines ?? [] }))
+      .then(d => { const body = { header: d.header ?? {}, lines: d.lines ?? [] };
+        // a CMR keeps goods rows (boxes 6–12), made once from the lines and their packing
+        setDraft({ doc_type: type, doc_number: d.doc_number, doc_date: d.doc_date, shipment_id: d.shipment_id, ...(type === "cmr" ? cmrFromDraft(body, o.pi_number) : body) }); })
       .catch(e => setErr(errorText(e)));
   }, [o?.id, type, db]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!o) return loading ? <Loading /> : <NotFound what={`Order ${ref}`} back={{ to: "/orders", label: "All orders" }} />;
@@ -132,7 +135,8 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
   };
   const refill = async () => {
     try { const r = await db.rpc<any>("draft_document", { p_order: o.id, p_type: d.doc_type });
-      setD(x => ({ ...x, shipment_id: r.shipment_id, header: r.header, lines: r.lines })); setDirty(true); toast.success("Filled in again from the order: save to keep it"); }
+      const body = d.doc_type === "cmr" ? cmrFromDraft({ header: r.header, lines: r.lines }, o.pi_number) : { header: r.header, lines: r.lines };
+      setD(x => ({ ...x, shipment_id: r.shipment_id, ...body })); setDirty(true); toast.success("Filled in again from the order: save to keep it"); }
     catch (e) { toast.error(errorText(e)); }
   };
 
@@ -150,6 +154,10 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
         <Button onClick={save} disabled={busy || !dirty}><Save className="h-4 w-4" />{busy ? "Saving…" : "Save"}</Button>
       </div>
     </div>
+    {d.doc_type === "cmr" ? <>
+      <p className="mx-auto mb-3 max-w-[210mm] text-xs text-gray-500 print:hidden">Click any value to change it. Empty boxes print as dotted lines to fill in by hand. Print / PDF gives 4 copies: 1 sender, 2 consignee, 3 and 4 carrier.</p>
+      <CmrBody d={d as any} h={h} setH={setH} setL={setL} addLine={() => set("lines", [...d.lines, { marks: "", packages: null, packing: "", nature: "", statistical: "", gross_kg: null, cbm: null }])} removeLine={i => set("lines", d.lines.filter((_, j) => j !== i))} />
+    </> : <>
     <p className="mx-auto mb-3 max-w-[210mm] text-xs text-gray-500 print:hidden">Click any text on the document to change it.{pl && " Cartons, weights and CBM are worked out from the carton data of each product; type over a number to change it, clear it to go back."}{(pod || soa) && " Empty lines are printed as lines to fill in by hand. Cartons are worked out from pieces per carton; without that the field stays open."}</p>
 
     <article className="print-doc mx-auto max-w-[210mm] bg-white px-[14mm] py-[14mm] text-[11.5px] leading-snug text-gray-800 shadow-sm ring-1 ring-gray-200 print:max-w-none print:p-0 print:shadow-none print:ring-0">
@@ -270,6 +278,7 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
       </section>}
       </>}
     </article>
+    </>}
 
     <ConfirmDialog open={ask === "delete"} onClose={() => setAsk(null)} danger title={`Delete ${d.doc_number}?`} body="The document is removed; the order does not change. It stays 30 days in Admin → Recycle bin." confirmLabel="Delete"
       onConfirm={async () => { try { await db.remove("generated_documents", { id: d.id }); refresh(); toast.success("Document deleted"); nav(orderPath(o)); } catch (e) { toast.error(errorText(e)); } }} />
@@ -292,6 +301,8 @@ export function ShippingDocumentsSection({ o }: { o: any }) {
       <Link to={orderPath(o, "/documents/new?type=delivery_note")} className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50"><Plus className="h-3.5 w-3.5" />Delivery note</Link>
       {/* we deliver: the receiver signs; the customer collects: the buyer states the goods arrived (0% VAT within the EU) */}
       {["DAP", "DDP"].includes(o.incoterm ?? o.order_type) && <Link to={orderPath(o, "/documents/new?type=proof_of_delivery")} className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50"><Plus className="h-3.5 w-3.5" />Proof of delivery</Link>}
+      {/* goods by road from NL stock: our CMR, printed on plain paper */}
+      {["EXW", "FCA", "DAP", "DDP"].includes(o.incoterm ?? o.order_type) && <Link to={orderPath(o, "/documents/new?type=cmr")} className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50"><Plus className="h-3.5 w-3.5" />CMR</Link>}
       {["EXW", "FCA"].includes(o.incoterm ?? o.order_type) && <Link to={orderPath(o, "/documents/new?type=arrival_statement")} className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50"><Plus className="h-3.5 w-3.5" />Statement of arrival</Link>}
     </div>
   </section>;

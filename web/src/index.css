@@ -67,6 +67,9 @@
   @page doc { size: A4; margin: 0; }
   /* the whole page uses the document's page while one is shown, so nothing before or after it lands on a page with margins */
   html:has(.print-doc), html:has(.print-doc) * { page: doc; }
+  /* the CMR: four copies, each exactly one A4 page with its own colour */
+  html:has(.cmr-page), html:has(.cmr-page) * { page: doc; }
+  .cmr-page { break-after: page; margin: 0 !important; }
   .print-doc { padding: 14mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   body { background: white; }
   [data-sonner-toaster] { display: none !important; }

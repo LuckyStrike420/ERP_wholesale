@@ -142,3 +142,8 @@ export function packingSummary(l: Line): string {
   const nos = [...new Set(ps.map(p => p.pallet_no).filter((x): x is number => x != null))].sort((a, b) => a - b);
   return ps.map(part).join(" + ") + (nos.length ? ` · pallet ${nos.join(", ")}` : "");
 }
+
+/** a new CMR: the draft's header as is, its lines turned into goods rows */
+export function cmrFromDraft(draft: { header: any; lines: Line[] }, pi: string | null): { header: any; lines: GoodsRow[] } {
+  return { header: draft.header, lines: cmrGoods(draft.lines, { pi, tareKg: Number(draft.header?.pallet_tare_kg ?? 20) }) };
+}
