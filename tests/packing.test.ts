@@ -68,3 +68,10 @@ test('defaultsFromLine: typed carton data becomes the product default', () => {
   assert.deepEqual(defaultsFromLine({ qty: 100, units_per_carton: 24, gross_kg: 56 }, { units_per_carton: 24 }), { carton_weight_kg: 11.2 });
   assert.equal(defaultsFromLine({ qty: 100, units_per_carton: 24, length_cm: 60 }, { units_per_carton: 24, carton_length_cm: 60 }), null);
 });
+
+test('packingSummary: the grey line under a packing list row', async () => {
+  const { packingSummary } = await import('../web/src/modules/documents/packing.ts');
+  assert.equal(packingSummary({ packing: [mc(4, 32, { pallet_no: 1 }), mc(1, 16, { pallet_no: 1 })] }), '4 × Master carton (32 pcs) + 1 × Master carton (16 pcs, opened) · pallet 1');
+  assert.equal(packingSummary({ packing: [mc(1, 32, { pallet_no: 2 }), mc(1, 8)] }), '1 × Master carton (32 pcs) + 1 × Master carton (8 pcs, opened) · pallet 2');
+  assert.equal(packingSummary({ packing: [] }), '');
+});

@@ -135,3 +135,10 @@ export function defaultsFromLine(l: Line, p: Record<string, any>): Record<string
   }
   return Object.keys(patch).length ? patch : null;
 }
+
+/** one grey line under a packing list row: what the numbers come from */
+export function packingSummary(l: Line): string {
+  const ps = packs(l); if (!ps.length) return "";
+  const nos = [...new Set(ps.map(p => p.pallet_no).filter((x): x is number => x != null))].sort((a, b) => a - b);
+  return ps.map(part).join(" + ") + (nos.length ? ` · pallet ${nos.join(", ")}` : "");
+}

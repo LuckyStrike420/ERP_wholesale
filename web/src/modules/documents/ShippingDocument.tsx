@@ -17,7 +17,7 @@ import { ConfirmDialog, Loading, NotFound, Notice } from "@/app/ui";
 import { cn } from "@/lib/utils";
 import { date as fmtDate } from "@/app/format";
 import { useOrder } from "@/modules/orders/data";
-import { calc } from "./packing";
+import { calc, defaultsFromLine, packingSummary } from "./packing";
 
 export type DocType = "packing_list" | "delivery_note" | "proof_of_delivery" | "arrival_statement";
 export const DOC_LABEL: Record<DocType, string> = { packing_list: "Packing list", delivery_note: "Delivery note", proof_of_delivery: "Proof of delivery", arrival_statement: "Statement of arrival" };
@@ -87,8 +87,9 @@ export function ShippingDocumentEdit() {
 }
 
 function Editor({ o, initial }: { o: any; initial: Doc }) {
-  const { db, refresh } = useApp(); const nav = useNav();
+  const { db, refresh, run } = useApp(); const nav = useNav();
   const settings = useRows("app_settings").rows;
+  const products = useRows("products").rows;
   const [d, setD] = useState<Doc>(initial); const [dirty, setDirty] = useState(!initial.id); const [busy, setBusy] = useState(false);
   const [ask, setAsk] = useState<null | "delete" | "refill">(null);
   const set = (k: keyof Doc, v: any) => { setD(x => ({ ...x, [k]: v })); setDirty(true); };
@@ -226,6 +227,10 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
           <td className="py-1.5 pr-1">
             <EdArea label={`Description line ${i + 1}`} value={l.description} onChange={v => setL(i, "description", v)} placeholder="Description" className="text-gray-900" />
             {pl && <Ed label={`SKU line ${i + 1}`} value={l.sku} onChange={v => setL(i, "sku", v)} placeholder="SKU" className="text-[10.5px] text-gray-500" />}
+            {pl && packingSummary(l) && <div className="px-0.5 text-[10px] text-gray-400 print:hidden">{packingSummary(l)}</div>}
+            {pl && l.product_id && (() => { const p = products.find(x => x.id === l.product_id); const patch = p && defaultsFromLine(l, p);
+              return patch ? <button type="button" className="px-0.5 text-[10px] font-medium text-indigo-600 hover:underline print:hidden"
+                onClick={() => run(() => db.update("products", { id: l.product_id }, patch), `Saved on ${p.name}`)}>Save as product default</button> : null; })()}
           </td>
           {pl ? <>
             <td className="py-1.5 pr-1"><IntEd label={`Quantity line ${i + 1}`} value={l.qty} onChange={v => setL(i, "qty", v)} /></td>
