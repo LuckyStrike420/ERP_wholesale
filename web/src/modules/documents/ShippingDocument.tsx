@@ -17,6 +17,7 @@ import { ConfirmDialog, Loading, NotFound, Notice } from "@/app/ui";
 import { cn } from "@/lib/utils";
 import { date as fmtDate } from "@/app/format";
 import { useOrder } from "@/modules/orders/data";
+import { calc } from "./packing";
 
 export type DocType = "packing_list" | "delivery_note" | "proof_of_delivery" | "arrival_statement";
 export const DOC_LABEL: Record<DocType, string> = { packing_list: "Packing list", delivery_note: "Delivery note", proof_of_delivery: "Proof of delivery", arrival_statement: "Statement of arrival" };
@@ -30,20 +31,8 @@ interface Doc { id?: string; doc_type: DocType; doc_number: string; doc_date: st
 const n = (v: any) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
 const parse = (s: string) => { const t = s.trim().replace(/\s/g, "").replace(",", "."); return t === "" ? null : isNaN(Number(t)) ? s : Number(t); };
 const fmt = (v: any, dp: number) => v === null || v === undefined ? "" : Number(v).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: dp });
-/** worked-out values of a line; a typed value (not null) wins */
-export function calc(l: Line) {
-  const qty = n(l.qty), upc = n(l.units_per_carton);
-  const autoCartons = qty != null && upc ? Math.ceil(qty / upc) : null;
-  const cartons = n(l.cartons) ?? autoCartons;
-  const vol = n(l.length_cm) && n(l.width_cm) && n(l.height_cm) ? n(l.length_cm)! * n(l.width_cm)! * n(l.height_cm)! / 1e6 : null;
-  const auto = {
-    cartons: autoCartons,
-    net_kg: cartons != null && n(l.net_kg_carton) != null ? Math.round(cartons * n(l.net_kg_carton)! * 100) / 100 : null,
-    gross_kg: cartons != null && n(l.gross_kg_carton) != null ? Math.round(cartons * n(l.gross_kg_carton)! * 100) / 100 : null,
-    cbm: cartons != null && vol != null ? Math.round(cartons * vol * 1000) / 1000 : null,
-  };
-  return { auto, cartons, net_kg: n(l.net_kg) ?? auto.net_kg, gross_kg: n(l.gross_kg) ?? auto.gross_kg, cbm: n(l.cbm) ?? auto.cbm };
-}
+// worked-out cartons, weights and CBM of a line: from its packing when it has one (see packing.ts)
+export { calc };
 const dims = (l: Line) => [l.length_cm, l.width_cm, l.height_cm].every(x => n(x) != null) ? `${fmt(l.length_cm, 1)}×${fmt(l.width_cm, 1)}×${fmt(l.height_cm, 1)}` : "";
 
 // ---------------- editable pieces of the page ----------------
