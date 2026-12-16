@@ -14,6 +14,7 @@ import { useRecord } from "@/app/Favorites";
 import { findSimilar } from "@/app/duplicates";
 import { similarWarning } from "@/modules/parties/Parties";
 import { RecipeSection } from "@/modules/stock/Assembly";
+import { ProductPrices } from "./ProductPrices";
 
 const TYPES = ["EXW", "FOB"] as const;
 
@@ -106,7 +107,7 @@ export function ProductForm() {
             <thead><tr className="border-b text-left text-gray-500"><th className="px-3 py-1.5">PI</th><th className="px-3 py-1.5">Customer</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5 text-right">Margin now</th><th className="px-3 py-1.5 text-right">Margin after</th></tr></thead>
             <tbody>{preview.map((x, i) => <tr key={i} className="border-b last:border-0"><td className="px-3 py-1.5">{x.pi_number ?? "draft"}</td><td className="px-3 py-1.5">{x.customer_name}</td><td className="px-3 py-1.5">{x.status}</td>
               <td className="px-3 py-1.5 text-right tabular-nums">{money(x.margin_before, x.type === "FOB" ? "USD" : "EUR")}</td><td className="px-3 py-1.5 text-right font-semibold tabular-nums">{money(x.margin_after, x.type === "FOB" ? "USD" : "EUR")}</td></tr>)}</tbody></table></div></div> } };
-    }} />;
+    }}>{row ? <ProductPrices product={row} /> : null}</FormPage>;
 }
 
 // ---------------- price agreements ----------------
@@ -132,7 +133,7 @@ export function PriceForm() {
   if (id && !row) return prices.loading ? <Loading /> : <NotFound what="Price agreement" back={{ to: "/prices", label: "All agreements" }} />;
   return <FormPage title={row ? "Edit price agreement" : "New price agreement"} back={{ to: "/prices", label: "Price agreements" }} initial={row ?? { order_type: "FOB" }}
     fields={[{ name: "product_id", label: "Product", type: "select", required: true, options: products.map(p => ({ value: p.id, label: p.name })) },
-      { name: "customer_id", label: "Customer (empty = standard price)", type: "select", options: customers.map(c => ({ value: c.id, label: c.name })) },
+      { name: "customer_id", label: "Customer", type: "select", required: true, options: customers.map(c => ({ value: c.id, label: c.name })) },
       { name: "order_type", label: "Type", type: "select", required: true, span: 1, options: TYPES.map(t => ({ value: t, label: t })) }, { name: "sale_price", label: "Sale price per piece", type: "number", required: true, span: 1 },
       { name: "agreed_cost", label: "Agreed purchase price", type: "number", span: 1, hint: "Empty = product rule" }, { name: "moq", label: "MOQ", type: "number", span: 1, hint: "Only a warning below this quantity; it never changes a price" },
       { name: "valid_from", label: "Valid from", type: "date", span: 1 }, { name: "valid_to", label: "Valid until", type: "date", span: 1 }, { name: "notes", label: "Note", type: "textarea" }]}
