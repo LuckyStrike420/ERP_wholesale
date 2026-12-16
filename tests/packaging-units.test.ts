@@ -38,3 +38,58 @@ test('packaging tables: read for everyone, write for admin and operations only',
   const rls = await all<any>(db, `select relname from pg_class where relname in ('packaging_unit_names','product_packaging_units') and relrowsecurity order by 1`);
   assert.equal(rls.length, 2);
 });
+
+// ---------------- task 2: packing per order line, draft_document ----------------
+import { mkOrder } from './fixtures.ts';
+
+async function packed(db: any) {
+  const s = await seed(db);
+  await db.query(`update products set units_per_carton = 32, carton_weight_kg = 10 where id = $1`, [s.fixed]);
+  await db.query(`insert into product_packaging_units (product_id, name, pieces, gross_kg) values ($1, 'Low pallet', 144, 115)`, [s.pct]);
+  const o = await mkOrder(db, { pi: 'P1', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 40, price: 10 }, { product: s.pct, qty: 288, price: 2 }, { product: s.share, qty: 5, price: 20 }] });
+  const ls = await all<any>(db, `select id from sales_order_lines where sales_order_id = $1 order by line_no`, [o]);
+  await db.query(`insert into order_line_packing (sales_order_line_id, name, units, pieces, pallet_no, sort) values
+    ($1, 'Master carton', 1, 32, 1, 1), ($1, 'Master carton', 1, 8, 1, 2), ($2, 'Low pallet', 2, 144, null, 1)`, [ls[0].id, ls[1].id]);
+  return { s, o, ls };
+}
+
+test('packing rows: a pallet cannot go on a pallet; deleted with the order line', async () => {
+  const db = await freshDb(); const { ls } = await packed(db);
+  await assert.rejects(db.query(`insert into order_line_packing (sales_order_line_id, name, units, pieces, pallet_no) values ($1, 'Low pallet', 1, 144, 1)`, [ls[1].id]), /pallet cannot be put on a pallet/);
+  await db.query(`delete from sales_order_lines where id = $1`, [ls[0].id]);
+  assert.equal((await all<any>(db, `select 1 from order_line_packing where sales_order_line_id = $1`, [ls[0].id])).length, 0);
+});
+
+test('draft_document passes the packing and counts pallets', async () => {
+  const db = await freshDb(); const { s, o } = await packed(db);
+  const d = (await one<any>(db, `select draft_document($1, 'packing_list') as d`, [o])).d;
+  assert.equal(num(d.header.pallets), 3);
+  assert.deepEqual(d.lines[0].packing.map((p: any) => [p.name, p.kind, p.units, p.pieces, p.pallet_no, p.unit_pieces, num(p.gross_kg)]),
+    [['Master carton', 'package', 1, 32, 1, 32, 10], ['Master carton', 'package', 1, 8, 1, 32, 10]]);
+  assert.deepEqual(d.lines[1].packing.map((p: any) => [p.name, p.kind, p.units, p.pallet_no, p.unit_pieces, num(p.gross_kg)]), [['Low pallet', 'pallet', 2, null, 144, 115]]);
+  assert.deepEqual(d.lines[2].packing, []);
+  // without packing rows the pallets come from the shipment, as before
+  const o2 = await mkOrder(db, { pi: 'P2', type: 'EXW', customer: s.cust, lines: [{ product: s.fixed, qty: 10, price: 10 }] });
+  const sh = (await one<any>(db, `insert into shipments (pallets) values (4) returning id`)).id;
+  await db.query(`insert into shipment_orders (shipment_id, sales_order_id) values ($1, $2)`, [sh, o2]);
+  assert.equal(num((await one<any>(db, `select draft_document($1, 'packing_list') as d`, [o2])).d.header.pallets), 4);
+});
+
+test('draft_document for a CMR', async () => {
+  const db = await freshDb(); const { s, o } = await packed(db);
+  await db.query(`update app_settings set value = 'De Langkamp 6' || chr(10) || '3961 MS Wijk bij Duurstede' || chr(10) || 'The Netherlands' where key = 'warehouse_address'`);
+  await db.query(`insert into app_settings (key, value) select 'warehouse_address', 'De Langkamp 6' || chr(10) || '3961 MS Wijk bij Duurstede' || chr(10) || 'The Netherlands' on conflict (key) do nothing`);
+  await db.query(`update customers set address = 'str. Gheorghieni 15-17' || chr(10) || '050875 Bucuresti', country = 'RO' where id = $1`, [s.cust]);
+  let d = (await one<any>(db, `select draft_document($1, 'cmr') as d`, [o])).d;
+  assert.equal(d.doc_number, 'CMR-P1');
+  assert.deepEqual([d.header.place_of_delivery, d.header.place_of_taking_over, d.header.established_in, d.header.carriage, num(d.header.pallet_tare_kg)],
+    ['050875 Bucuresti, Romania', '3961 MS Wijk bij Duurstede, The Netherlands', '3961 MS Wijk bij Duurstede', 'forward', 20]);
+  const pl = (await one<any>(db, `select draft_document($1, 'packing_list') as d`, [o])).d;
+  await db.query(`insert into generated_documents (doc_type, doc_number, sales_order_id, header, lines) values ('packing_list', $1, $2, $3, $4)`, [pl.doc_number, o, pl.header, JSON.stringify(pl.lines)]);
+  d = (await one<any>(db, `select draft_document($1, 'cmr') as d`, [o])).d;
+  assert.match(d.header.documents_attached, /^Packing list PL-P1/);
+  await db.query(`update sales_orders set incoterm = 'DAP' where id = $1`, [o]);
+  d = (await one<any>(db, `select draft_document($1, 'cmr') as d`, [o])).d;
+  assert.equal(d.header.carriage, 'paid');
+  await db.query(`insert into generated_documents (doc_type, doc_number, sales_order_id, header, lines) values ('cmr', $1, $2, $3, '[]')`, [d.doc_number, o, d.header]);
+});
