@@ -136,7 +136,7 @@ export default function OrderDetail() {
       { id: "tasks", title: "Tasks", size: "half", node: <TasksSection eq={{ sales_order_id: o.id }} hide={["order", "customer"]} newLink={newTaskPath({ order: o.pi_number ?? `draft-${o.id.slice(0, 8)}`, back: base })} /> },
       { id: "shipping_docs", title: "Shipping documents", size: "half", node: <ShippingDocumentsSection o={o} /> },
       { id: "money", title: "Money", size: "half", node: <MoneySummary o={o} lines={lines} costs={costs} /> },
-      { id: "packing", title: "Packing", size: "half", node: <OrderPacking o={o} lines={lines} products={products} shipment={shipment} /> },
+      { id: "packing", title: "Packing", size: "half", node: <OrderPacking o={o} lines={lines} products={products} shipment={shipment} locked={locked} /> },
       { id: "slots", title: "Documents", node: <OrderDocSlots o={o} shipment={shipment} lines={lines} /> },
       { id: "notes", title: "Notes", size: "half", node: <OrderTimeline o={o} mode="notes" /> },
       { id: "history", title: "History", node: <OrderTimeline o={o} mode="history" /> },
