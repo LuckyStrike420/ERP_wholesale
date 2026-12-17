@@ -105,9 +105,10 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
   const mode: string = d.header?.mode ?? "sea_container"; const pickup = mode === "pickup";
   /** one line of the transport block; an empty line is not printed */
   // a plain function, not a component: a component made here would be new on every render and lose the cursor while typing
-  const f = (k: string, name: string) => { const empty = String(h(name) ?? "").trim() === "";
-    return <Fragment key={k}><dt className={cn("whitespace-nowrap pt-px text-gray-500", empty && "print:hidden")}>{k}</dt>
-      <dd className={cn("min-w-0", empty && "print:hidden")}><Ed label={k} value={h(name)} onChange={setH(name)} placeholder="–" /></dd></Fragment>; };
+  // an empty value is left off the print, except where `keep` says: then the label stays with a dotted line to fill in by hand
+  const f = (k: string, name: string, keep = false) => { const empty = String(h(name) ?? "").trim() === "";
+    return <Fragment key={k}><dt className={cn("whitespace-nowrap pt-px text-gray-500", empty && !keep && "print:hidden")}>{k}</dt>
+      <dd className={cn("min-w-0", empty && (keep ? "print:border-b print:border-dotted print:border-gray-400" : "print:hidden"))}><Ed label={k} value={h(name)} onChange={setH(name)} placeholder="–" /></dd></Fragment>; };
   const company = (k: string) => (settings.find(s => s.key === k)?.value ?? "").trim();
   const rows = useMemo(() => d.lines.map(l => ({ l, c: calc(l) })), [d.lines]);
   const total = (k: "cartons" | "net_kg" | "gross_kg" | "cbm") => rows.some(r => r.c[k] != null) ? rows.reduce((a, r) => a + (r.c[k] ?? 0), 0) : null;
@@ -203,8 +204,9 @@ function Editor({ o, initial }: { o: any; initial: Doc }) {
           <Label>{pickup ? "Collection" : mode === "courier" ? "Courier" : pl ? "Shipment" : "Delivery"}</Label>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
             {pickup ? <>
-              {f("Collected by", "collected_by")}{f("Vehicle plate", "vehicle_plate")}{f("CMR", "cmr_number")}
-              {f("Pallets", "pallets")}{f("Pick-up date", "etd")}
+              {/* collected by the customer's carrier: the driver's details are often written in by hand at pick-up */}
+              {f("Collected by", "collected_by", true)}{f("Vehicle plate", "vehicle_plate", true)}{f("CMR", "cmr_number", true)}
+              {f("Pallets", "pallets", true)}{f("Pick-up date", "etd", true)}
             </> : mode === "road" ? <>
               {f("Carrier", "carrier")}{f("CMR", "cmr_number")}{f("Pallets", "pallets")}
               {f("Loading date", "etd")}{f("Delivery date", pl ? "eta" : "delivery_date")}
