@@ -14,6 +14,7 @@ export const errorText = (e: any) => isTimeout(e)
   ? "The database was too busy to answer in time, so this was not done. Try again in a moment."
   : String(e?.message ?? e).replace(/^error:\s*/i, "")
   .replace(/duplicate key value violates unique constraint "payments_no_duplicates"/, "This payment is already booked (same party, date, amount and reference)")
+  .replace(/duplicate key value violates unique constraint "purchase_orders_po_number_key"/, "This PO number is already used by another PO")
   .replace(/duplicate key value violates unique constraint "(\w+)"/, "Already exists: this value must be unique ($1)")
   .replace(/new row for relation "(\w+)" violates check constraint "(\w+)"/, "Not allowed for $1 ($2)")
   .replace(/new row violates row-level security policy for table "(\w+)"/, "Your role may not change $1");

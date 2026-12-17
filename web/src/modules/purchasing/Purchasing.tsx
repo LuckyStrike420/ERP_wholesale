@@ -140,12 +140,18 @@ export function PurchaseOrderEdit() {
 function POEditForm({ p, db }: { p: any; db: any }) {
   const raw = useRows("purchase_orders", { eq: { id: p.id } }).rows[0];
   if (!raw) return <Loading />;
-  const fields: Field[] = [{ name: "po_date", label: "PO date", type: "date", span: 1 }, { name: "deposit_pct", label: "Deposit %", type: "percent", span: 1 },
+  const fields: Field[] = [{ name: "po_number", label: "Our PO#", required: true, span: 1, hint: "Linked order lines, payments and documents stay with this PO when you change its number." },
+    { name: "po_date", label: "PO date", type: "date", span: 1 }, { name: "deposit_pct", label: "Deposit %", type: "percent", span: 1 },
     { name: "deposit_due_date", label: "Deposit due date", type: "date", span: 1, section: "Payment terms" }, { name: "balance_due_date", label: "Balance due date", type: "date", span: 1, section: "Payment terms" },
     { name: "vat_applies", label: "Dutch VAT on this PO", type: "checkbox", section: "VAT", hint: "Set automatically for EXW with a supplier in the Netherlands. The rate (21% or 9%) comes from each product." },
     { name: "notes", label: "Note", type: "textarea", section: "Note" }];
   return <FormPage title={`Edit PO ${p.po_number}`} back={backTo(p)} fields={fields} initial={raw} aside={<POAside p={p} />}
-    onSubmit={async v => { await db.update("purchase_orders", { id: p.id }, v); }} />;
+    onSubmit={async v => {
+      const po_number = String(v.po_number ?? "").trim();
+      if (!po_number) throw new Error("The PO needs a number");
+      await db.update("purchase_orders", { id: p.id }, { ...v, po_number });
+      return poPath({ po_number });   // the page address follows the number
+    }} />;
 }
 
 export function PurchaseOrderPayment() {
